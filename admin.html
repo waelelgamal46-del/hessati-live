@@ -34,7 +34,7 @@
   </section>
 </main>
 <script type="module">
-import { db, isOwner } from "./assets/js/db.js";
+import { db, isOwner, siteSettings } from "./assets/js/db.js";
 import { $, $$, esc, toast, modal, fmtDate, brandHTML } from "./assets/js/ui.js";
 $("#brand").innerHTML = brandHTML("صاحب المنصة");
 const me = await db.me();
@@ -43,7 +43,7 @@ $("#logout").onclick = async () => { await db.logout(); location.href = "login.h
 const tabs = $$("#nav [data-tab]");
 tabs.forEach((b) => (b.onclick = () => { tabs.forEach((x) => x.classList.toggle("on", x === b)); $$(".panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === b.dataset.tab)); }));
 
-let SET = (await db.get("settings", "site")) || { whatsapp: "", currency: "جنيه", plans: [] };
+let SET = await siteSettings();
 const PLAN_NAME = (id) => (id === "trial" ? "تجربة مجانية" : SET.plans.find((p) => p.id === id)?.name || id);
 let teachers = [], rooms = [], sessions = [];
 const status = (t) => t.status === "suspended" ? ["موقوف", "no"] : new Date(t.expiresAt) > new Date() ? (t.plan === "trial" ? ["تجربة", ""] : ["شغال", "ok"]) : ["منتهي", "no"];

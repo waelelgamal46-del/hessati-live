@@ -85,10 +85,10 @@
 <footer class="site"><div class="wrap"><div id="brand2" style="display:flex;justify-content:center;margin-bottom:.6rem"></div>© <span id="yr"></span> حصّتي لايف — كل الحقوق محفوظة • <a id="waLink" target="_blank" rel="noopener" style="color:#cfcaf5"><i class="fa-brands fa-whatsapp"></i> تواصل معانا</a></div></footer>
 
 <script type="module">
-import { db, DEMO } from "./assets/js/db.js";
+import { db, DEMO, siteSettings } from "./assets/js/db.js";
 import { $, esc, brandHTML } from "./assets/js/ui.js";
 $("#brand").innerHTML = brandHTML(); $("#brand2").innerHTML = brandHTML(); $("#yr").textContent = new Date().getFullYear();
-const S = (await db.get("settings", "site").catch(() => null)) || { plans: [], currency: "جنيه", whatsapp: "" };
+const S = await siteSettings();
 if (!DEMO) document.querySelector('a[href="room.html?r=demo-room"]')?.remove();
 $("#waLink").href = "https://wa.me/" + (S.whatsapp || "");
 $("#plansBox").innerHTML = (S.plans || []).map((p) => `<div class="plan ${p.popular ? "pop" : ""}"><h3>${esc(p.name)}</h3><div class="price">${p.price}<small> ${esc(S.currency)} / شهر</small></div><ul>${(p.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul><a class="btn ${p.popular ? "p" : "light"} block" href="login.html#register">ابدأ التجربة المجانية</a></div>`).join("");

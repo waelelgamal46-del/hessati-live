@@ -39,7 +39,7 @@
   <section class="panel" data-panel="plan"><div id="planBox"></div></section>
 </main>
 <script type="module">
-import { db, isOwner, teacherProfile, activeUntil, daysLeft } from "./assets/js/db.js";
+import { db, isOwner, teacherProfile, activeUntil, daysLeft, siteSettings } from "./assets/js/db.js";
 import { $, $$, esc, toast, modal, fmtDate, fmtDur, rid, brandHTML, copy } from "./assets/js/ui.js";
 $("#brand").innerHTML = brandHTML();
 const me = await db.me();
@@ -48,7 +48,7 @@ if (isOwner(me)) document.querySelector("#nav").insertAdjacentHTML("beforeend", 
 let T = await teacherProfile(me);
 $("#who").textContent = T.name || me.name || me.email;
 $("#logout").onclick = async () => { await db.logout(); location.href = "login.html"; };
-const SET = (await db.get("settings", "site")) || { plans: [], whatsapp: "", currency: "جنيه" };
+const SET = await siteSettings();
 const LIMIT = { trial: 1, basic: 1, pro: 5, academy: 999 };
 const base = location.origin + location.pathname.replace(/[^/]*$/, "");
 const roomLink = (id) => base + "room.html?r=" + id;

@@ -50,12 +50,7 @@ function seed() {
       { id: "s_old1_g1", sessionId: "s_old1", roomId: "demo-room", ownerId: "t1", name: "يوسف أحمد", phone: "01011111111", joinedAt: iso(-2 * day), lastSeen: iso(-2 * day + 5300e3) },
       { id: "s_old1_g2", sessionId: "s_old1", roomId: "demo-room", ownerId: "t1", name: "عمر خالد", phone: "01022222222", joinedAt: iso(-2 * day + 600e3), lastSeen: iso(-2 * day + 4800e3) },
     ],
-    settings: [{ id: "site", whatsapp: "201000000000", currency: "جنيه",
-      plans: [
-        { id: "basic", name: "الأساسية", price: 300, features: ["غرفة بث واحدة", "لحد 20 طالب في الحصة", "سبورة ومشاركة شاشة", "تسجيل الحصص"] },
-        { id: "pro", name: "الاحترافية", price: 500, popular: true, features: ["5 غرف بث", "لحد 20 طالب في الحصة", "لوجو واسم الأكاديمية على البث", "تقارير الحضور والغياب"] },
-        { id: "academy", name: "الأكاديمية", price: 1200, features: ["غرف غير محدودة", "أكتر من مدرس", "دعم فني مباشر", "دومين خاص"] },
-      ] }],
+    settings: [{ id: "site", ...DEFAULT_SETTINGS, whatsapp: "201000000000" }],
   };
 }
 const load = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) return d; } catch {} const d = seed(); save(d); return d; };
@@ -66,6 +61,15 @@ function save(d) { localStorage.setItem(KEY, JSON.stringify(d)); RT?.postMessage
 const delay = (v) => new Promise((r) => setTimeout(() => r(v), 40));
 const pub = (u) => ({ id: u.id, email: u.email || "", name: u.name, guest: !!u.guest });
 const match = (x, where) => Object.entries(where).every(([k, v]) => x[k] === v);
+
+// الإعدادات الافتراضية لحد ما صاحب المنصة يحفظ إعداداته أول مرة
+export const DEFAULT_SETTINGS = { whatsapp: "", currency: "جنيه",
+  plans: [
+        { id: "basic", name: "الأساسية", price: 300, features: ["غرفة بث واحدة", "لحد 20 طالب في الحصة", "سبورة ومشاركة شاشة", "تسجيل الحصص"] },
+        { id: "pro", name: "الاحترافية", price: 500, popular: true, features: ["5 غرف بث", "لحد 20 طالب في الحصة", "لوجو واسم الأكاديمية على البث", "تقارير الحضور والغياب"] },
+        { id: "academy", name: "الأكاديمية", price: 1200, features: ["غرف غير محدودة", "أكتر من مدرس", "دعم فني مباشر", "دومين خاص"] },
+      ] };
+export const siteSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await db.get("settings", "site").catch(() => null)) || {}) });
 
 export const db = {
   async me() {
