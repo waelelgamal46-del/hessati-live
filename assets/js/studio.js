@@ -134,7 +134,8 @@ export class Studio {
     this.ac.resume(); return (this.out = out);
   }
   _fit(v, x, y, w, h, cover) { const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return; const s = cover ? Math.max(w / vw, h / vh) : Math.min(w / vw, h / vh); const dw = vw * s, dh = vh * s; this.ctx.drawImage(v, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
-  camRect() { const d = this.camSize, m = 24; return { x: this.camPos.endsWith("r") ? W - d - m : m, y: this.camPos.startsWith("b") ? H - d * 0.75 - m : m + 70, w: d, h: d * 0.75 }; }
+  // الكاميرا دايرة في الركن
+  camRect() { const d = Math.round(this.camSize * 0.85), m = 24; return { x: this.camPos.endsWith("r") ? W - d - m : m, y: this.camPos.startsWith("b") ? H - d - m : m + 70, w: d, h: d }; }
   draw() {
     const { ctx } = this, L = this.layout, hasScreen = !!this.sv, camShown = this.camOn && this.cv;
     ctx.fillStyle = "#0f0c24"; ctx.fillRect(0, 0, W, H);
@@ -143,9 +144,11 @@ export class Studio {
     else if (L === "board") this.board.paintBg(ctx);
     if (L === "board" || L === "annotate") { ctx.drawImage(this.board.renderLayer(), 0, 0); this.board.paintLive(ctx); }
     if (camShown && L !== "cam") { // الكاميرا في الركن
-      const r = this.camRect(); ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 18); ctx.fillStyle = "#000"; ctx.fill(); ctx.restore();
-      ctx.save(); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 18); ctx.clip(); this._fit(this.cv, r.x, r.y, r.w, r.h, true); ctx.restore();
-      ctx.lineWidth = 4; ctx.strokeStyle = this.color; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 18); ctx.stroke();
+      const r = this.camRect(), cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = r.w / 2;
+      const circle = () => { ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); };
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; circle(); ctx.fillStyle = "#000"; ctx.fill(); ctx.restore();
+      ctx.save(); circle(); ctx.clip(); this._fit(this.cv, r.x, r.y, r.w, r.h, true); ctx.restore();
+      ctx.lineWidth = 5; ctx.strokeStyle = this.color; circle(); ctx.stroke();
     }
     this._brand();
     if (this.rec?.state === "recording") { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.beginPath(); ctx.roundRect(W - 86, H - 44, 70, 28, 14); ctx.fill(); ctx.fillStyle = "#ff3b4a"; ctx.beginPath(); ctx.arc(W - 70, H - 30, 6, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 14px Cairo"; ctx.textAlign = "left"; ctx.direction = "ltr"; ctx.fillText("REC", W - 58, H - 25); }
