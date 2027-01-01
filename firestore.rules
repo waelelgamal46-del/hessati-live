@@ -1,0 +1,77 @@
+rules_version = '2';
+// قواعد حماية «حصّتي لايف»
+// مهم: غيّر الإيميل اللي في isOwner() لإيميل صاحب المنصة (نفس اللي في config.js)
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function isOwner() { return signed() && request.auth.token.email in ['OWNER_EMAIL_HERE']; }
+    function teacher() { return signed() && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+    function roomOf(r) { return get(/databases/$(database)/documents/rooms/$(r)).data; }
+    function hostOf(r) { return signed() && roomOf(r).ownerId == request.auth.uid; }
+
+    // الإعدادات والباقات: الكل يقرا، صاحب المنصة بس يعدّل
+    match /settings/{id} { allow read: if true; allow write: if isOwner(); }
+
+    // ملف المدرس: يتعمل كتجربة مجانية بس، والمدرس يعدّل بياناته مش اشتراكه
+    match /teachers/{uid} {
+      allow read: if signed() && (request.auth.uid == uid || isOwner());
+      allow create: if teacher() && request.auth.uid == uid && request.resource.data.plan == 'trial' && request.resource.data.status == 'trial'
+        && request.resource.data.expiresAt < string(request.time + duration.value(8, 'd'));
+      allow update: if (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'brandName', 'phone', 'color', 'logo'])) || isOwner();
+      allow delete: if isOwner();
+    }
+
+    // الغرف: أي حد يقرا الغرفة (عشان صفحة دخول الطالب)، المدرس صاحبها بس يعدّل
+    match /rooms/{room} {
+      allow get: if true;
+      allow list: if signed() && (resource.data.ownerId == request.auth.uid || isOwner());
+      allow create: if teacher() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if signed() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid || isOwner();
+
+      // كود الدخول مخفي عن الطلاب
+      match /private/{d} { allow read, write: if hostOf(room); }
+
+      // الطالب يثبت إنه عارف الكود
+      match /joins/{uid} {
+        allow create, update: if signed() && request.auth.uid == uid
+          && (!roomOf(room).get('hasCode', false) || request.resource.data.code == get(/databases/$(database)/documents/rooms/$(room)/private/code).data.code);
+        allow read: if signed() && (request.auth.uid == uid || hostOf(room));
+      }
+
+      // إشارات الاتصال (WebRTC)
+      match /peers/{uid} {
+        function allowedIn() {
+          let r = roomOf(room);
+          return !(uid in r.get('kicked', [])) && (!r.get('hasCode', false) || exists(/databases/$(database)/documents/rooms/$(room)/joins/$(uid)));
+        }
+        allow read: if signed() && (request.auth.uid == uid || hostOf(room));
+        allow create, update: if (signed() && request.auth.uid == uid && allowedIn()) || hostOf(room);
+        allow delete: if hostOf(room);
+      }
+
+      // الشات
+      match /chat/{m} {
+        allow read: if signed();
+        allow create: if signed() && request.resource.data.uid == request.auth.uid && request.resource.data.text.size() <= 500 && (
+          hostOf(room) || (
+            request.resource.data.role == 'student' && !roomOf(room).get('chatLocked', false)
+            && !(request.auth.uid in roomOf(room).get('chatMuted', [])) && !(request.auth.uid in roomOf(room).get('kicked', []))
+          ));
+        allow delete: if hostOf(room);
+      }
+    }
+
+    // الحصص (سجل كل بث)
+    match /sessions/{s} {
+      allow read: if signed() && (resource.data.ownerId == request.auth.uid || isOwner());
+      allow create: if teacher() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if signed() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // الحضور
+    match /attendance/{a} {
+      allow read: if signed() && (resource.data.ownerId == request.auth.uid || resource.data.uid == request.auth.uid || isOwner());
+      allow create, update: if signed() && request.resource.data.uid == request.auth.uid;
+    }
+  }
+}

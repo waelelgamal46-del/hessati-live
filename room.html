@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>غرفة البث | حصّتي لايف</title>
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="assets/css/style.css?v=1">
+</head>
+<body class="room">
+<header class="r-top">
+  <span id="brandSlot"></span>
+  <div class="r-title"><span id="rTitle">...</span><small id="rSub"></small></div>
+  <span class="live-badge hide" id="liveBadge">LIVE</span>
+  <span class="chip hide" id="timer"><i class="fa-regular fa-clock"></i> <b class="ltr">0:00</b></span>
+  <span class="chip hide" id="viewers"><i class="fa-solid fa-user-group"></i> <b class="ltr">0</b></span>
+  <button class="btn sm light hide" id="copyLink"><i class="fa-solid fa-link"></i> <span>رابط الطلاب</span></button>
+</header>
+<div class="r-body">
+  <main class="r-main">
+    <div class="stage-wrap">
+      <div class="stage" id="stage"></div>
+      <div class="lobby" id="lobby"><div class="lobby-card narrow"><p class="center">جاري التحميل…</p></div></div>
+    </div>
+    <div class="r-tools hide" id="tools"></div>
+    <div class="r-bar" id="bar"></div>
+  </main>
+  <aside class="side">
+    <div class="side-tabs"><button class="on" data-st="chat"><i class="fa-regular fa-comments"></i> الشات</button><button data-st="people" id="peopleTab"><i class="fa-solid fa-users"></i> الحضور</button></div>
+    <div class="side-panel on" data-sp="chat">
+      <div class="msgs" id="msgs"><p class="muted center">الشات هيفتح أول ما الحصة تبدأ</p></div>
+      <form class="chat-form" id="chatForm"><input placeholder="اكتب رسالة…" maxlength="500" autocomplete="off" disabled><button class="btn sm p" disabled><i class="fa-solid fa-paper-plane"></i></button></form>
+    </div>
+    <div class="side-panel" data-sp="people"><div id="people"><p class="muted center">مفيش حد لسه</p></div></div>
+    <div class="side-foot hide" id="sideFoot"></div>
+  </aside>
+</div>
+
+<script type="module">
+import { db, DEMO, teacherProfile, activeUntil } from "./assets/js/db.js";
+import { $, $$, esc, toast, modal, fmtDur, rid, brandHTML, copy } from "./assets/js/ui.js";
+import { Broadcaster, Viewer, watchChat, sendChat, Attendance } from "./assets/js/live.js";
+import { Studio, W, H } from "./assets/js/studio.js";
+import { MAX_VIEWERS } from "./assets/js/config.js";
+
+const P = new URLSearchParams(location.search), roomId = P.get("r");
+let room = roomId && (await db.get("rooms", roomId));
+const lobby = $("#lobby"), stage = $("#stage"), bar = $("#bar");
+if (!room) { lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">🔍</div><h2>الغرفة دي مش موجودة</h2><p>اتأكد من الرابط اللي وصلك من المدرس.</p></div>`; throw 0; }
+$("#rTitle").textContent = room.title; document.title = room.title + " | حصّتي لايف";
+$("#brandSlot").innerHTML = room.brandName ? `<span class="brand"><span style="color:${esc(room.color || "#8b6cff")}">●</span> ${esc(room.brandName)}</span>` : brandHTML();
+let me = await db.me();
+const isHost = !!me && !me.guest && me.id === room.ownerId;
+const link = location.origin + location.pathname.replace(/[^/]*$/, "") + "room.html?r=" + roomId;
+
+// ---------------------------------------------------- مشترك: الشات
+let session = "", chatUnsub = null, lastChat = [], myName = "";
+$$(".side-tabs button").forEach((b) => (b.onclick = () => { $$(".side-tabs button").forEach((x) => x.classList.toggle("on", x === b)); $$(".side-panel").forEach((p) => p.classList.toggle("on", p.dataset.sp === b.dataset.st)); if (b.dataset.st === "chat") $("#msgs").scrollTop = 1e9; }));
+function renderChat(rows) {
+  lastChat = rows; const box = $("#msgs"), near = box.scrollHeight - box.scrollTop - box.clientHeight < 90, muted = room.chatMuted || [];
+  box.innerHTML = rows.length ? rows.map((m) => `<div class="msg ${m.role === "teacher" ? "t" : ""}"><b>${esc(m.name)}${m.role === "teacher" ? ' <i class="fa-solid fa-circle-check"></i>' : ""}
+    ${isHost && m.role !== "teacher" ? `<span class="tools"><button data-mute="${m.uid}" data-name="${esc(m.name)}" title="${muted.includes(m.uid) ? "اسمح له يكتب" : "امنعه من الكتابة"}"><i class="fa-solid ${muted.includes(m.uid) ? "fa-comment" : "fa-comment-slash"}"></i></button><button data-kick="${m.uid}" data-name="${esc(m.name)}" title="إخراج"><i class="fa-solid fa-user-xmark"></i></button></span>` : ""}</b>${esc(m.text)}</div>`).join("")
+    : '<p class="muted center">مفيش رسايل لسه… ابدأ بـ «أهلًا» 👋</p>';
+  if (near) box.scrollTop = box.scrollHeight;
+}
+function chatBox() {
+  const inp = $("#chatForm input"), btn = $("#chatForm button"), on = !!session;
+  const blocked = !isHost && (room.chatLocked || (room.chatMuted || []).includes(me?.id));
+  inp.disabled = btn.disabled = !on || blocked;
+  inp.placeholder = !on ? "الشات هيفتح أول ما الحصة تبدأ" : isHost ? (room.chatLocked ? "الشات مقفول للطلاب — إنت بس اللي تكتب" : "اكتب رسالة…") : room.chatLocked ? "🔒 المدرس قفل الشات" : blocked ? "🔇 المدرس منعك من الكتابة" : "اكتب رسالة…";
+}
+async function startChat(s) { chatUnsub?.(); session = s; chatUnsub = await watchChat(roomId, s, renderChat); chatBox(); }
+$("#chatForm").onsubmit = async (e) => {
+  e.preventDefault(); const inp = $("#chatForm input"), t = inp.value.trim(); if (!t || !session) return; inp.value = "";
+  try { await sendChat(roomId, session, me, myName, t, isHost ? "teacher" : "student"); } catch (err) { toast(err.message, "err"); inp.value = t; }
+};
+
+isHost ? host() : viewer();
+
+// =====================================================================================
+//                                      المدرس
+// =====================================================================================
+async function host() {
+  const T = await teacherProfile(me); myName = T.name || me.name || "المدرس";
+  $("#rSub").textContent = "إنت المذيع في الغرفة دي"; $("#copyLink").classList.remove("hide"); $("#copyLink").onclick = () => copy(link, "اتنسخ رابط الطلاب ✓");
+  const canvas = document.createElement("canvas"); stage.append(canvas);
+  const drawEl = document.createElement("div"); drawEl.className = "draw-layer"; stage.append(drawEl);
+  const studio = new Studio(canvas, { brandName: T.brandName || "", color: T.color || "#6d4aff", logo: T.logo || "" });
+  const board = studio.board; let bc = null, startedAt = 0, tick = null, peak = 0, recBlob = null;
+
+  // ---------------- قبل البث: اختبار الكاميرا والمايك
+  const active = activeUntil(T);
+  lobby.innerHTML = `<div class="lobby-card">
+    <div><div class="preview"><video id="pv" muted playsinline autoplay></video></div><div class="meter"><i id="pm"></i></div><small class="muted" id="pmHint">اتكلم عشان تتأكد إن المايك شغال</small></div>
+    <div><h2>جاهز تبدأ؟ 🎬</h2><p>${esc(room.title)}</p>
+      <div class="field"><label>الكاميرا</label><select id="camSel"></select></div>
+      <div class="field"><label>المايك</label><select id="micSel"></select></div>
+      <div class="field"><label>جودة البث</label><select id="qSel"><option value="hd">عالية (نت سريع)</option><option value="sd">متوسطة</option><option value="low">منخفضة (نت ضعيف)</option></select></div>
+      ${active ? `<button class="btn p lg block" id="goLive"><i class="fa-solid fa-tower-broadcast"></i> ابدأ البث</button>`
+        : `<div class="pill no" style="display:block;padding:.7em;margin-bottom:.6rem">اشتراكك منتهي — جدّده عشان تقدر تبث</div><a class="btn light block" href="dashboard.html#plan">تجديد الاشتراك</a>`}
+      <button class="btn ghost block" id="tryBoard" style="margin-top:.5rem;color:#d9d5ff;border-color:rgba(255,255,255,.15)">جرّب السبورة الأول</button>
+    </div></div>`;
+  let testCam = null;
+  async function devices() {
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    const fill = (sel, kind) => { const opts = ds.filter((d) => d.kind === kind); sel.innerHTML = opts.map((d, i) => `<option value="${d.deviceId}">${esc(d.label || (kind === "videoinput" ? "كاميرا " : "مايك ") + (i + 1))}</option>`).join("") || '<option value="">مش لاقي</option>'; };
+    fill($("#camSel"), "videoinput"); fill($("#micSel"), "audioinput");
+  }
+  async function preview() {
+    try {
+      await studio.startCam($("#camSel")?.value || undefined); await studio.startMic($("#micSel")?.value || undefined);
+      $("#pv").srcObject = studio.cam; if (!$("#camSel").options.length || !$("#camSel").value) await devices();
+    } catch (e) { $("#pmHint").textContent = "مش قادر أفتح الكاميرا أو المايك — اسمح للمتصفح بيهم من علامة القفل جنب العنوان"; console.warn(e); }
+  }
+  await devices(); await preview();
+  $("#camSel").onchange = preview; $("#micSel").onchange = preview;
+  const meterT = setInterval(() => { const l = studio.level(); const m = $("#pm"); if (m) m.style.width = l * 100 + "%"; $("#micLvl") && ($("#micLvl").style.height = l * 100 + "%"); }, 90);
+  $("#tryBoard").onclick = () => { lobby.classList.add("hide"); setLayout("board"); toast("جرّب السبورة براحتك، ولما تجهز دوس «ابدأ البث» تحت"); renderBar(); };
+  if ($("#goLive")) $("#goLive").onclick = goLive;
+
+  // ---------------- أدوات السبورة
+  const COLORS = ["#1d1b3a", "#e5303f", "#1a73e8", "#0f9d58", "#f4a100", "#8e44ff", "#ffffff"];
+  const TOOLS = [["pen", "fa-pen", "قلم (P)"], ["hl", "fa-highlighter", "هايلايتر (H)"], ["eraser", "fa-eraser", "ممحاة (E)"], ["line", "fa-minus", "خط"], ["arrow", "fa-arrow-left-long", "سهم"], ["rect", "fa-square", "مستطيل"], ["ellipse", "fa-circle", "دايرة"], ["text", "fa-font", "كتابة (T)"], ["laser", "fa-wand-magic-sparkles", "مؤشر ليزر (L)"]];
+  const BGS = { white: "أبيض", grid: "مربعات", lines: "سطور", black: "أسود", green: "سبورة خضرا" };
+  function renderTools() {
+    const L = studio.layout, show = L === "board" || L === "annotate"; $("#tools").classList.toggle("hide", !show); drawEl.classList.toggle("off", !show);
+    drawEl.style.cursor = board.tool === "text" ? "text" : board.tool === "laser" ? "none" : "crosshair";
+    if (!show) return;
+    $("#tools").innerHTML = TOOLS.map(([t, ic, tip]) => `<button class="tbtn ${board.tool === t ? "on" : ""}" data-tool="${t}" data-tip="${tip}"><i class="fa-solid ${ic}"></i></button>`).join("")
+      + `<span class="sep"></span>` + COLORS.map((c) => `<button class="swatch ${board.color === c ? "on" : ""}" data-color="${c}" style="background:${c}" aria-label="لون"></button>`).join("")
+      + `<span class="sep"></span>` + [2, 4, 8].map((s) => `<button class="size-dot ${board.size === s ? "on" : ""}" data-size="${s}" aria-label="سُمك"><i style="width:${s + 3}px;height:${s + 3}px"></i></button>`).join("")
+      + `<span class="sep"></span><button class="tbtn" data-act="undo" data-tip="تراجع (Ctrl+Z)"><i class="fa-solid fa-rotate-right"></i></button><button class="tbtn" data-act="redo" data-tip="إعادة"><i class="fa-solid fa-rotate-left"></i></button><button class="tbtn" data-act="clear" data-tip="مسح الصفحة"><i class="fa-solid fa-trash-can"></i></button><button class="tbtn" data-act="image" data-tip="إدراج صورة"><i class="fa-regular fa-image"></i></button>`
+      + (L === "board" ? `<span class="sep"></span><button class="tbtn" data-act="bg" data-tip="الخلفية: ${BGS[board.bg]}"><i class="fa-solid fa-table-cells"></i></button>
+        <button class="tbtn" data-act="prev" data-tip="الصفحة اللي قبل"><i class="fa-solid fa-chevron-right"></i></button><span class="chip ltr">${board.cur + 1} / ${board.pages.length}</span><button class="tbtn" data-act="next" data-tip="الصفحة اللي بعد"><i class="fa-solid fa-chevron-left"></i></button><button class="tbtn" data-act="addPage" data-tip="صفحة جديدة"><i class="fa-solid fa-file-circle-plus"></i></button><button class="tbtn" data-act="delPage" data-tip="حذف الصفحة"><i class="fa-regular fa-file-excel"></i></button>` : "");
+  }
+  $("#tools").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.tool) board.setTool(b.dataset.tool);
+    if (b.dataset.color) { board.color = b.dataset.color; if (["eraser", "laser"].includes(board.tool)) board.setTool("pen"); }
+    if (b.dataset.size) board.size = +b.dataset.size;
+    const a = b.dataset.act;
+    if (a === "undo") board.undo(); if (a === "redo") board.redo(); if (a === "clear" && confirm("مسح كل اللي على الصفحة دي؟")) board.clear();
+    if (a === "bg") { const k = Object.keys(BGS); board.bg = k[(k.indexOf(board.bg) + 1) % k.length]; if (["black", "green"].includes(board.bg) && board.color === "#1d1b3a") board.color = "#ffffff"; if (!["black", "green"].includes(board.bg) && board.color === "#ffffff") board.color = "#1d1b3a"; }
+    if (a === "prev") board.go(board.cur - 1); if (a === "next") board.go(board.cur + 1); if (a === "addPage") board.addPage(); if (a === "delPage" && confirm("حذف الصفحة دي؟")) board.delPage();
+    if (a === "image") { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = () => { const f = i.files[0]; if (!f) return; const img = new Image(); img.onload = () => board.addImage(img); img.src = URL.createObjectURL(f); }; i.click(); }
+    renderTools();
+  };
+  const pos = (e) => { const r = drawEl.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H]; };
+  drawEl.addEventListener("pointerdown", (e) => {
+    if (board.tool === "text") return textAt(e);
+    drawEl.setPointerCapture(e.pointerId); board.down(...pos(e));
+  });
+  drawEl.addEventListener("pointermove", (e) => { const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; evs.forEach((ev) => board.move(...pos(ev))); });
+  ["pointerup", "pointercancel"].forEach((t) => drawEl.addEventListener(t, () => board.up()));
+  function textAt(e) {
+    const [x, y] = pos(e), r = drawEl.getBoundingClientRect(), ta = document.createElement("textarea");
+    Object.assign(ta.style, { position: "absolute", left: e.clientX - r.left + "px", top: e.clientY - r.top + "px", zIndex: 10, minWidth: "160px", background: "rgba(255,255,255,.95)", color: board.color === "#ffffff" ? "#000" : board.color, border: "2px dashed " + "#6d4aff", borderRadius: "8px", font: `700 ${Math.max(14, board.size * 7 * r.width / W)}px Cairo`, padding: "2px 6px", resize: "both" });
+    ta.placeholder = "اكتب… (Enter للحفظ)"; stage.append(ta); setTimeout(() => ta.focus(), 0);
+    const done = () => { board.addText(x, y, ta.value); ta.remove(); };
+    ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); done(); } if (ev.key === "Escape") ta.remove(); });
+    ta.addEventListener("blur", done, { once: true });
+  }
+  addEventListener("keydown", (e) => {
+    if (e.target.matches("input, textarea, select")) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); board.undo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); board.redo(); }
+    else if (!e.ctrlKey && !e.metaKey) { const k = { p: "pen", h: "hl", e: "eraser", t: "text", l: "laser" }[e.key.toLowerCase()]; if (k) { board.setTool(k); renderTools(); } }
+  });
+
+  // ---------------- شريط التحكم
+  function setLayout(l) { studio.layout = l; renderTools(); renderBar(); }
+  studio.onScreenEnd = () => { if (["screen", "annotate"].includes(studio.layout)) setLayout("board"); else renderBar(); toast("وقفت مشاركة الشاشة"); };
+  async function shareScreen() {
+    try { await studio.startScreen(); if (!["screen", "annotate"].includes(studio.layout)) setLayout("screen"); else renderBar(); }
+    catch (e) { if (e.name !== "NotAllowedError") toast("مش قادر أشارك الشاشة: " + e.message, "err"); }
+  }
+  function renderBar() {
+    const L = studio.layout, rec = studio.rec && studio.rec.state !== "inactive";
+    bar.innerHTML = `<div class="layouts">${[["cam", "fa-video", "كاميرا"], ["board", "fa-chalkboard", "سبورة"], ["screen", "fa-display", "الشاشة"], ["annotate", "fa-pen-to-square", "شرح على الشاشة"]].map(([k, ic, t]) => `<button class="${L === k ? "on" : ""}" data-layout="${k}"><i class="fa-solid ${ic}"></i> <span>${t}</span></button>`).join("")}</div>
+      <button class="cbtn ${studio.micOn ? "" : "off"}" id="bMic"><span style="display:flex;gap:.35rem;align-items:center"><i class="fa-solid ${studio.micOn ? "fa-microphone" : "fa-microphone-slash"}"></i><span class="mic-meter"><i id="micLvl"></i></span></span><span>${studio.micOn ? "المايك" : "مقفول"}</span></button>
+      <button class="cbtn ${studio.camOn ? "" : "off"}" id="bCam"><i class="fa-solid ${studio.camOn ? "fa-video" : "fa-video-slash"}"></i><span>الكاميرا</span></button>
+      <button class="cbtn" id="bCamPos" title="مكان الكاميرا"><i class="fa-solid fa-up-down-left-right"></i><span>مكان الكاميرا</span></button>
+      <button class="cbtn ${studio.screen ? "on" : ""}" id="bScreen"><i class="fa-solid fa-display"></i><span>${studio.screen ? "وقف المشاركة" : "شارك الشاشة"}</span></button>
+      ${rec ? `<button class="cbtn rec" id="bRecPause"><i class="fa-solid ${studio.rec.state === "paused" ? "fa-play" : "fa-pause"}"></i><span class="ltr" id="recT">${fmtDur(studio.recTime())}</span></button><button class="cbtn" id="bRecStop"><i class="fa-solid fa-stop"></i><span>وقف التسجيل</span></button>`
+        : `<button class="cbtn" id="bRec"><i class="fa-solid fa-circle-dot"></i><span>تسجيل</span></button>`}
+      ${bc ? `<button class="cbtn end" id="bEnd"><i class="fa-solid fa-phone-slash"></i><span>إنهاء البث</span></button>` : active ? `<button class="btn p" id="bGo"><i class="fa-solid fa-tower-broadcast"></i> ابدأ البث</button>` : ""}`;
+    $$("[data-layout]", bar).forEach((b) => (b.onclick = async () => { const l = b.dataset.layout; if ((l === "screen" || l === "annotate") && !studio.screen) { await shareScreen(); if (studio.screen) setLayout(l); return; } setLayout(l); }));
+    $("#bMic").onclick = () => { studio.setMic(!studio.micOn); renderBar(); };
+    $("#bCam").onclick = () => { studio.camOn = !studio.camOn; renderBar(); };
+    $("#bCamPos").onclick = () => { const o = ["br", "bl", "tl", "tr"]; studio.camPos = o[(o.indexOf(studio.camPos) + 1) % 4]; };
+    $("#bScreen").onclick = () => (studio.screen ? (studio.stopScreen(), studio.onScreenEnd()) : shareScreen());
+    if ($("#bRec")) $("#bRec").onclick = () => { studio.startRec(); toast("بدأ التسجيل 🔴 — الفيديو هيتحفظ على جهازك"); renderBar(); };
+    if ($("#bRecPause")) $("#bRecPause").onclick = () => { studio.rec.state === "paused" ? studio.resumeRec() : studio.pauseRec(); renderBar(); };
+    if ($("#bRecStop")) $("#bRecStop").onclick = stopRec;
+    if ($("#bEnd")) $("#bEnd").onclick = () => confirm("إنهاء البث لكل الطلاب؟") && endLive();
+    if ($("#bGo")) $("#bGo").onclick = goLive;
+  }
+  setInterval(() => { const t = $("#recT"); if (t && studio.rec) t.textContent = fmtDur(studio.recTime()); }, 1000);
+  async function stopRec() {
+    const blob = await studio.stopRec(); renderBar(); if (!blob) return; recBlob = blob;
+    const ext = blob.type.includes("mp4") ? "mp4" : "webm", name = `${room.title} - ${new Date().toISOString().slice(0, 10)}.${ext}`;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    toast(`اتحفظ التسجيل (${(blob.size / 1048576).toFixed(1)} ميجا) في التنزيلات ✓`);
+  }
+
+  // ---------------- البث
+  async function goLive() {
+    if (!studio.cam && !studio.mic) { await preview(); }
+    clearInterval(meterT); lobby.classList.add("hide");
+    if (studio.layout === "cam" && !studio.cam) setLayout("board");
+    const s = rid(10), now = new Date().toISOString(); startedAt = Date.now(); peak = 0;
+    Object.assign(room, { chatLocked: false, chatMuted: [], kicked: [] });
+    try {
+      await db.set("sessions", { roomId, ownerId: me.id, title: room.title, startedAt: now, endedAt: "", peak: 0 }, s);
+      await db.merge("rooms", roomId, { status: "live", session: s, startedAt: now, chatLocked: false, chatMuted: [], kicked: [], brandName: T.brandName || "", color: T.color || "#6d4aff", logo: T.logo || "", teacherName: myName });
+    } catch (e) { toast(e.message, "err"); lobby.classList.remove("hide"); return; }
+    bc = new Broadcaster(roomId, studio.stream(), { onViewers: renderPeople, quality: $("#qSel")?.value || "hd", max: MAX_VIEWERS, isBlocked: (u) => (room.kicked || []).includes(u) });
+    await bc.start(s); await startChat(s);
+    $("#liveBadge").classList.remove("hide"); $("#timer").classList.remove("hide"); $("#viewers").classList.remove("hide");
+    tick = setInterval(() => ($("#timer b").textContent = fmtDur((Date.now() - startedAt) / 1000)), 1000);
+    renderBar(); renderFoot(); renderTools(); toast("إنت على الهوا 🔴 ابعت رابط الطلاب"); copy(link, "إنت على الهوا 🔴 — رابط الطلاب اتنسخ");
+    addEventListener("beforeunload", warn);
+  }
+  const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+  async function endLive() {
+    if (studio.rec && studio.rec.state !== "inactive") await stopRec();
+    bc?.stop(); bc = null; clearInterval(tick); removeEventListener("beforeunload", warn);
+    await db.merge("rooms", roomId, { status: "idle", endedAt: new Date().toISOString() }).catch(() => {});
+    await db.merge("sessions", session, { endedAt: new Date().toISOString(), peak }).catch(() => {});
+    $("#liveBadge").classList.add("hide"); $("#timer").classList.add("hide");
+    lobby.classList.remove("hide");
+    lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">🎉</div><h2>الحصة خلصت</h2><p>مدتها ${fmtDur((Date.now() - startedAt) / 1000)} • أعلى حضور ${peak} طالب</p>
+      <a class="btn p block" href="dashboard.html#attendance">شوف تقرير الحضور</a><button class="btn ghost block" style="margin-top:.5rem;color:#d9d5ff;border-color:rgba(255,255,255,.15)" onclick="location.reload()">بث جديد في نفس الغرفة</button></div>`;
+    renderBar();
+  }
+
+  // ---------------- الحضور والتحكم
+  let lastList = [];
+  function renderPeople(list) {
+    lastList = list; const n = list.filter((p) => p.state === "connected").length;
+    $("#viewers b").textContent = `${n}/${MAX_VIEWERS}`; if (n > peak) { peak = n; db.merge("sessions", session, { peak }).catch(() => {}); }
+    const hands = list.filter((p) => p.hand).length; $("#peopleTab").dataset.badge = hands ? "✋" + hands : "";
+    const muted = room.chatMuted || [];
+    $("#people").innerHTML = list.length ? list.sort((a, b) => (b.hand ? 1 : 0) - (a.hand ? 1 : 0)).map((p) => `<div class="person"><span class="av">${esc((p.name || "?")[0])}</span>
+      <span class="tx"><b>${esc(p.name)} ${p.hand ? '<span class="hand">✋</span>' : ""}</b><small class="ltr">${esc(p.phone || "")}</small></span><span class="st-dot ${p.state}" title="${p.state}"></span>
+      <span class="p-tools"><button class="${muted.includes(p.uid) ? "on" : ""}" data-mute="${p.uid}" data-name="${esc(p.name)}" title="${muted.includes(p.uid) ? "اسمح له يكتب" : "امنعه من الكتابة"}"><i class="fa-solid ${muted.includes(p.uid) ? "fa-comment-slash" : "fa-comment"}"></i></button><button data-kick="${p.uid}" data-name="${esc(p.name)}" title="إخراج من الحصة"><i class="fa-solid fa-user-xmark"></i></button></span></div>`).join("")
+      : '<p class="muted center">مفيش طلاب لسه — ابعت الرابط 👆</p>';
+  }
+  function renderFoot() {
+    const f = $("#sideFoot"); f.classList.remove("hide");
+    f.innerHTML = `<button class="btn sm ${room.chatLocked ? "p" : "light"}" id="lockChat"><i class="fa-solid ${room.chatLocked ? "fa-lock-open" : "fa-lock"}"></i> ${room.chatLocked ? "افتح الشات" : "اقفل الشات"}</button><button class="btn sm light" id="lowerHands"><i class="fa-solid fa-hand"></i> نزّل كل الإيدين</button>`;
+    $("#lockChat").onclick = async () => { await setRoom({ chatLocked: !room.chatLocked }); toast(room.chatLocked ? "الشات اتقفل 🔒" : "الشات اتفتح ✓"); };
+    $("#lowerHands").onclick = () => lastList.filter((p) => p.hand).forEach((p) => db.merge(`rooms/${roomId}/peers`, p.uid, { hand: false }));
+  }
+  async function setRoom(patch) { Object.assign(room, patch); try { await db.merge("rooms", roomId, patch); } catch (e) { toast(e.message, "err"); } chatBox(); renderChat(lastChat); renderPeople(lastList); renderFoot(); }
+  document.addEventListener("click", async (e) => {
+    const m = e.target.closest("[data-mute]"), k = e.target.closest("[data-kick]");
+    if (m) { const s = new Set(room.chatMuted || []), on = !s.has(m.dataset.mute); on ? s.add(m.dataset.mute) : s.delete(m.dataset.mute); await setRoom({ chatMuted: [...s] }); toast(on ? `${m.dataset.name} مش هيقدر يكتب` : `${m.dataset.name} يقدر يكتب تاني`); }
+    if (k && confirm(`إخراج ${k.dataset.name} من الحصة؟`)) { await setRoom({ kicked: [...new Set([...(room.kicked || []), k.dataset.kick])] }); bc?.kick(k.dataset.kick); toast(`اتخرج ${k.dataset.name} من الحصة`); }
+  });
+  renderBar(); renderTools();
+}
+
+// =====================================================================================
+//                                      الطالب
+// =====================================================================================
+async function viewer() {
+  $("#rSub").textContent = room.teacherName ? "مع " + room.teacherName : "";
+  $("#copyLink").classList.add("hide");
+  const saved = JSON.parse(localStorage.getItem("hessati_me") || "{}");
+  lobby.innerHTML = `<form class="lobby-card narrow" id="joinF"><div class="center"><div class="wait-art">🎓</div><h2>أهلًا بيك في الحصة</h2><p>${esc(room.title)}</p></div>
+    <div class="field"><label>اسمك</label><input name="name" required maxlength="40" value="${esc(saved.name || "")}" placeholder="الاسم بالكامل"></div>
+    <div class="field"><label>رقم الموبايل</label><input name="phone" class="ltr" inputmode="tel" required maxlength="15" value="${esc(saved.phone || "")}" placeholder="01xxxxxxxxx"></div>
+    ${room.hasCode ? `<div class="field"><label>كود الحصة</label><input name="code" class="ltr" required inputmode="numeric" placeholder="الكود اللي المدرس بعته"></div>` : ""}
+    <button class="btn p lg block">دخول الحصة <i class="fa-solid fa-arrow-left"></i></button><p class="center" style="margin:.8rem 0 0;font-size:.82rem">مش محتاج تنزّل أي برنامج 👌</p></form>`;
+  $("#joinF").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target, info = { name: f.name.value.trim(), phone: f.phone.value.trim() };
+    if (room.hasCode) info.code = f.code.value.trim();
+    f.querySelector("button").disabled = true;
+    try {
+      localStorage.setItem("hessati_me", JSON.stringify({ name: info.name, phone: info.phone }));
+      const u = await db.guest(info.name);
+      if (room.hasCode && !(await codeOk(u, info.code))) { f.querySelector("button").disabled = false; return toast("الكود مش صحيح", "err"); }
+      enter(u, info);
+    }
+    catch (err) { toast(err.message, "err"); f.querySelector("button").disabled = false; }
+  };
+}
+// الكود بيتأكد منه من قواعد الحماية: الطالب يكتب الكود في ملف خاص بيه، والقواعد ترفض لو غلط
+async function codeOk(u, code) {
+  try { await db.set(`rooms/${roomId}/joins`, { uid: u.id, code, at: new Date().toISOString() }, u.id); }
+  catch { return false; }
+  if (DEMO) return String((await db.get(`rooms/${roomId}/private`, "code"))?.code || "") === code;
+  return true;
+}
+async function enter(user, info) {
+  me = user; myName = info.name;
+  const meRef = user; const vid = document.createElement("video"); vid.playsInline = true; vid.autoplay = true; vid.hidden = true; stage.append(vid);
+  const wm = document.createElement("div"); wm.className = "wm"; wm.textContent = `${info.name} • ${info.phone}`; wm.hidden = true; stage.append(wm);
+  const over = document.createElement("div"); over.className = "v-over"; stage.append(over);
+  let moving = setInterval(() => { wm.style.left = 5 + Math.random() * 60 + "%"; wm.style.top = 8 + Math.random() * 80 + "%"; }, 3500);
+  let viewerObj = null, att = null, cur = "", out = false, wasLive = false;
+  bar.innerHTML = `<button class="cbtn" id="bHand"><i class="fa-solid fa-hand"></i><span>ارفع إيدك</span></button><button class="cbtn" id="bFull"><i class="fa-solid fa-expand"></i><span>ملء الشاشة</span></button><button class="cbtn" id="bSound"><i class="fa-solid fa-volume-high"></i><span>الصوت</span></button>`;
+  let hand = false;
+  $("#bHand").onclick = async () => { if (!viewerObj) return; hand = !hand; await viewerObj.hand(hand); $("#bHand").classList.toggle("on", hand); toast(hand ? "رفعت إيدك ✋ المدرس هيشوفها" : "نزلت إيدك"); };
+  $("#bFull").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.());
+  $("#bSound").onclick = () => { vid.muted = !vid.muted; vid.play().catch(() => {}); $("#bSound i").className = "fa-solid " + (vid.muted ? "fa-volume-xmark" : "fa-volume-high"); };
+  const waiting = (t, sub, art = "⏳") => { lobby.classList.remove("hide"); lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">${art}</div><h2>${t}</h2><p>${sub}</p></div>`; };
+  function stopView() { viewerObj?.close(); viewerObj = null; att?.stop(); att = null; vid.srcObject = null; vid.hidden = true; wm.hidden = true; over.innerHTML = ""; }
+  await db.watchDoc("rooms", roomId, async (d) => {
+    if (!d || out) return; room = d; chatBox(); renderChat(lastChat);
+    if ((d.kicked || []).includes(meRef.id) && d.status === "live") { out = true; stopView(); chatUnsub?.(); session = ""; chatBox(); $("#msgs").innerHTML = ""; return waiting("المدرس أخرجك من الحصة", "لو فيه سوء فهم تواصل مع المدرس.", "🚪"); }
+    if (d.status === "live" && d.session) {
+      if (cur === d.session) return; cur = d.session; wasLive = true; lobby.classList.add("hide");
+      $("#liveBadge").classList.remove("hide"); await startChat(d.session);
+      viewerObj = new Viewer(roomId, meRef, info, {
+        onStream: (s) => { vid.srcObject = s; vid.hidden = false; wm.hidden = false; vid.play().catch(() => { vid.muted = true; vid.play(); over.innerHTML = `<button class="btn p lg" id="unmute"><i class="fa-solid fa-volume-high"></i> دوس هنا عشان تسمع الصوت</button>`; $("#unmute").onclick = () => { vid.muted = false; vid.play(); over.innerHTML = ""; }; }); },
+        onState: (s) => { if (s === "connecting") over.innerHTML = `<div class="chip"><i class="fa-solid fa-spinner fa-spin"></i> بيتصل بالحصة…</div>`; else if (s === "connected" && !over.querySelector("#unmute")) over.innerHTML = ""; else if (s === "failed") over.innerHTML = `<div class="chip">الاتصال ضعيف… بنحاول تاني</div>`; },
+        onFull: () => { stopView(); waiting("الحصة مكتملة", `الغرفة فيها ${MAX_VIEWERS} طالب دلوقتي. جرّب تاني بعد شوية.`, "🚫"); cur = ""; },
+      });
+      await viewerObj.connect(d.session);
+      att = new Attendance(roomId, d.session, d.ownerId, meRef, info); att.start().catch(() => {});
+    } else {
+      $("#liveBadge").classList.add("hide"); if (cur) { stopView(); cur = ""; }
+      waiting(wasLive ? "الحصة خلصت 👋" : "الحصة لسه ما بدأتش", wasLive ? "شكرًا لحضورك!" : "سيب الصفحة مفتوحة، وأول ما المدرس يبدأ هتدخل لوحدك.", wasLive ? "🎉" : "⏳");
+    }
+  });
+  addEventListener("pagehide", () => { viewerObj?.close(); att?.stop(); });
+}
+</script>
+</body>
+</html>

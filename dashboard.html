@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة المدرس | حصّتي لايف</title>
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="assets/css/style.css?v=1">
+</head>
+<body>
+<header class="app-top"><div class="wrap">
+  <span id="brand"></span>
+  <nav id="nav"><button data-tab="rooms" class="on"><i class="fa-solid fa-door-open"></i> غرفي</button><button data-tab="attendance"><i class="fa-solid fa-clipboard-user"></i> الحضور</button><button data-tab="brand"><i class="fa-solid fa-palette"></i> هوية الأكاديمية</button><button data-tab="plan"><i class="fa-solid fa-crown"></i> اشتراكي</button></nav>
+  <div class="who"><span id="who"></span><button class="btn sm ghost" id="logout">خروج</button></div>
+</div></header>
+<main class="wrap">
+  <section class="panel on" data-panel="rooms">
+    <div id="subBanner"></div>
+    <div class="stats" id="stats"></div>
+    <div class="section-title"><h2>غرف البث</h2><button class="btn p" id="newRoom"><i class="fa-solid fa-plus"></i> غرفة جديدة</button></div>
+    <p class="muted" style="margin-top:-.6rem">كل غرفة ليها رابط ثابت. ابعته للطلاب مرة واحدة، واستخدمه في كل حصة.</p>
+    <div class="rooms" id="roomList"></div>
+  </section>
+  <section class="panel" data-panel="attendance">
+    <div class="section-title"><h2>تقارير الحضور</h2></div>
+    <div class="table-wrap" id="sessList"></div>
+  </section>
+  <section class="panel" data-panel="brand">
+    <div class="section-title"><h2>هوية الأكاديمية</h2><span class="muted">بتظهر على البث وفي صفحة دخول الطلاب</span></div>
+    <form class="card" id="brandF" style="max-width:640px">
+      <div class="row"><div class="field"><label>اسمك زي ما يظهر للطلاب</label><input name="name" required></div><div class="field"><label>اسم الأكاديمية أو السنتر</label><input name="brandName" placeholder="مثال: أكاديمية النجاح"></div></div>
+      <div class="field"><label>رقم الموبايل</label><input name="phone" class="ltr" inputmode="tel"></div>
+      <div class="field"><label>اللون الأساسي</label><div class="color-row" id="colors"></div></div>
+      <div class="field"><label>اللوجو (PNG بخلفية شفافة أحسن)</label><div style="display:flex;gap:1rem;align-items:center"><div class="logo-prev" id="logoPrev"></div><div><label class="btn light sm"><i class="fa-solid fa-upload"></i> رفع لوجو<input type="file" accept="image/*" id="logoIn" hidden></label> <button type="button" class="btn ghost sm" id="logoDel">إزالة</button></div></div></div>
+      <button class="btn p">حفظ</button>
+    </form>
+  </section>
+  <section class="panel" data-panel="plan"><div id="planBox"></div></section>
+</main>
+<script type="module">
+import { db, isOwner, teacherProfile, activeUntil, daysLeft } from "./assets/js/db.js";
+import { $, $$, esc, toast, modal, fmtDate, fmtDur, rid, brandHTML, copy } from "./assets/js/ui.js";
+$("#brand").innerHTML = brandHTML();
+const me = await db.me();
+if (!me || me.guest) location.replace("login.html?next=dashboard.html");
+if (isOwner(me)) document.querySelector("#nav").insertAdjacentHTML("beforeend", `<a class="btn sm light" href="admin.html" style="margin-inline-start:auto">لوحة صاحب المنصة</a>`);
+let T = await teacherProfile(me);
+$("#who").textContent = T.name || me.name || me.email;
+$("#logout").onclick = async () => { await db.logout(); location.href = "login.html"; };
+const SET = (await db.get("settings", "site")) || { plans: [], whatsapp: "", currency: "جنيه" };
+const LIMIT = { trial: 1, basic: 1, pro: 5, academy: 999 };
+const base = location.origin + location.pathname.replace(/[^/]*$/, "");
+const roomLink = (id) => base + "room.html?r=" + id;
+
+// تبويبات
+const tabs = $$("#nav [data-tab]");
+function show(t) { tabs.forEach((b) => b.classList.toggle("on", b.dataset.tab === t)); $$(".panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === t)); history.replaceState(null, "", "#" + t); }
+tabs.forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+if (location.hash && $(`[data-panel="${location.hash.slice(1)}"]`)) show(location.hash.slice(1));
+
+let rooms = [], sessions = [];
+async function load() {
+  [rooms, sessions] = await Promise.all([db.list("rooms", { ownerId: me.id }), db.list("sessions", { ownerId: me.id })]); sessions.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  await Promise.all(rooms.filter((r) => r.hasCode).map(async (r) => (r.code = (await db.get(`rooms/${r.id}/private`, "code").catch(() => null))?.code || "")));
+  renderAll();
+}
+function renderAll() { renderBanner(); renderStats(); renderRooms(); renderSessions(); renderPlan(); }
+function renderBanner() {
+  const d = daysLeft(T), planName = T.plan === "trial" ? "التجربة المجانية" : (SET.plans.find((p) => p.id === T.plan)?.name || T.plan);
+  $("#subBanner").innerHTML = !activeUntil(T) ? `<div class="sub-banner warn"><div><b>اشتراكك منتهي</b><br><small>جدّد الاشتراك عشان تقدر تبدأ البث تاني</small></div><button class="btn" onclick="location.hash='plan';location.reload()">جدّد دلوقتي</button></div>`
+    : d <= 5 ? `<div class="sub-banner warn"><div><b>${planName}: فاضل ${d} يوم</b><br><small>جدّد قبل ما الاشتراك يخلص عشان حصصك ما تقفش</small></div><a class="btn" href="#plan" onclick="setTimeout(()=>location.reload())">جدّد</a></div>` : "";
+}
+function renderStats() {
+  const mins = sessions.reduce((t, s) => t + (s.endedAt ? (new Date(s.endedAt) - new Date(s.startedAt)) / 60000 : 0), 0);
+  $("#stats").innerHTML = [["غرف البث", rooms.length, "fa-door-open"], ["حصص اتبثت", sessions.length, "fa-tower-broadcast"], ["ساعات بث", (mins / 60).toFixed(1), "fa-clock"], ["أيام باقية في اشتراكك", daysLeft(T), "fa-crown"]]
+    .map(([t, v, ic]) => `<div class="stat"><small><i class="fa-solid ${ic}"></i> ${t}</small><b>${v}</b></div>`).join("");
+}
+function renderRooms() {
+  $("#roomList").innerHTML = rooms.length ? rooms.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")).map((r) => `<div class="room-card ${r.status === "live" ? "live" : ""}">
+    <div style="display:flex;justify-content:space-between;gap:.5rem;align-items:start"><h3>${esc(r.title)}</h3>${r.status === "live" ? '<span class="pill no">على الهوا</span>' : r.hasCode ? '<span class="pill"><i class="fa-solid fa-key"></i> بكود</span>' : ""}</div>
+    <div class="room-link"><span>${esc(roomLink(r.id))}</span><button class="btn sm light" data-copy="${r.id}"><i class="fa-regular fa-copy"></i></button></div>
+    ${r.code ? `<small class="muted">كود الدخول: <b class="ltr">${esc(r.code)}</b></small>` : ""}
+    <div class="room-actions"><a class="btn p sm" href="room.html?r=${encodeURIComponent(r.id)}"><i class="fa-solid fa-tower-broadcast"></i> ادخل وابدأ البث</a>
+      <a class="btn sm light" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`رابط حصة «${r.title}» المباشرة:\n${roomLink(r.id)}${r.code ? "\nكود الدخول: " + r.code : ""}`)}"><i class="fa-brands fa-whatsapp"></i></a>
+      <button class="btn sm light" data-edit="${r.id}"><i class="fa-solid fa-pen"></i></button><button class="btn sm ghost" data-del="${r.id}"><i class="fa-solid fa-trash"></i></button></div></div>`).join("")
+    : `<div class="empty">اعمل أول غرفة بث ليك 👆 وابعت رابطها للطلاب</div>`;
+}
+document.addEventListener("click", async (e) => {
+  const c = e.target.closest("[data-copy]"), ed = e.target.closest("[data-edit]"), dl = e.target.closest("[data-del]");
+  if (c) copy(roomLink(c.dataset.copy), "اتنسخ رابط الطلاب ✓");
+  if (ed) roomForm(rooms.find((r) => r.id === ed.dataset.edit));
+  if (dl && confirm("حذف الغرفة دي؟ الرابط بتاعها هيبطل يشتغل.")) { await db.remove("rooms", dl.dataset.del); toast("اتحذفت"); load(); }
+});
+$("#newRoom").onclick = () => {
+  const lim = LIMIT[T.plan] ?? 1; if (rooms.length >= lim) return toast(`باقتك بتسمح بـ ${lim} غرفة. رقّي الباقة عشان تضيف أكتر`, "err");
+  roomForm();
+};
+function roomForm(r = {}) {
+  const m = modal(`<h3>${r.id ? "تعديل الغرفة" : "غرفة بث جديدة"}</h3><form id="rf">
+    <div class="field"><label>اسم الحصة أو المجموعة</label><input name="title" required maxlength="60" value="${esc(r.title || "")}" placeholder="مثال: فيزياء — تالتة ثانوي"></div>
+    <div class="field"><label>كود دخول (اختياري)</label><input name="code" class="ltr" maxlength="10" value="${esc(r.code || "")}" placeholder="سيبه فاضي لو الدخول بالرابط بس"></div>
+    <button class="btn p block">حفظ</button></form>`);
+  $("#rf", m.el).onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    const code = f.code.value.trim();
+    const data = { title: f.title.value.trim(), hasCode: !!code, ownerId: me.id, brandName: T.brandName || "", color: T.color || "", logo: T.logo || "", teacherName: T.name || "" };
+    try {
+      const id = r.id || rid(8);
+      if (r.id) await db.merge("rooms", id, data); else await db.set("rooms", { ...data, status: "idle", session: "", chatLocked: false, chatMuted: [], kicked: [], createdAt: new Date().toISOString() }, id);
+      await db.set(`rooms/${id}/private`, { code }, "code"); m.close(); toast("اتحفظت ✓"); load(); }
+    catch (err) { toast(err.message, "err"); }
+  };
+}
+
+// الحضور
+function renderSessions() {
+  $("#sessList").innerHTML = sessions.length ? `<table><tr><th>الحصة</th><th>التاريخ</th><th>المدة</th><th>أعلى حضور</th><th></th></tr>${sessions.map((s) => `<tr>
+    <td><b>${esc(s.title)}</b></td><td>${fmtDate(s.startedAt, true)}</td><td class="ltr">${s.endedAt ? fmtDur((new Date(s.endedAt) - new Date(s.startedAt)) / 1000) : '<span class="pill no">شغالة</span>'}</td><td>${s.peak || 0}</td>
+    <td><button class="btn sm light" data-att="${s.id}"><i class="fa-solid fa-list-check"></i> الحضور</button></td></tr>`).join("")}</table>` : `<div class="empty">لسه ما عملتش حصص. أول حصة تبثها هتظهر هنا بتقرير حضورها.</div>`;
+}
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-att]"); if (!a) return; const s = sessions.find((x) => x.id === a.dataset.att);
+  const rows = (await db.list("attendance", { ownerId: me.id })).filter((x) => x.sessionId === s.id).sort((x, y) => x.joinedAt.localeCompare(y.joinedAt));
+  const mins = (x) => Math.max(1, Math.round((new Date(x.lastSeen) - new Date(x.joinedAt)) / 60000));
+  const m = modal(`<h3>حضور: ${esc(s.title)}</h3><p class="muted">${fmtDate(s.startedAt, true)} • ${rows.length} طالب</p>
+    ${rows.length ? `<div class="table-wrap" style="box-shadow:none;border:1px solid var(--line)"><table><tr><th>#</th><th>الاسم</th><th>الموبايل</th><th>دخل الساعة</th><th>مدة الحضور</th></tr>${rows.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.name)}</td><td class="ltr">${esc(x.phone)}</td><td>${new Date(x.joinedAt).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" })}</td><td>${mins(x)} دقيقة</td></tr>`).join("")}</table></div>
+      <button class="btn light" id="csv" style="margin-top:1rem"><i class="fa-solid fa-file-excel"></i> تنزيل Excel (CSV)</button>` : `<div class="empty">مفيش حضور مسجّل للحصة دي</div>`}`, { wide: true });
+  $("#csv", m.el)?.addEventListener("click", () => {
+    const csv = "\uFEFF" + [["الاسم", "الموبايل", "وقت الدخول", "مدة الحضور بالدقائق"], ...rows.map((x) => [x.name, x.phone, new Date(x.joinedAt).toLocaleString("ar-EG"), mins(x)])].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); el.download = `حضور ${s.title}.csv`; el.click();
+  });
+});
+
+// الهوية
+const COLORS = ["#6d4aff", "#1a73e8", "#0f9d58", "#e5303f", "#f4a100", "#0b1430", "#d4a537", "#c2185b"];
+let logo = T.logo || "";
+function renderBrand() {
+  const f = $("#brandF"); f.name.value = T.name || ""; f.brandName.value = T.brandName || ""; f.phone.value = T.phone || "";
+  $("#colors").innerHTML = COLORS.map((c) => `<label><input type="radio" name="color" value="${c}" ${c === (T.color || COLORS[0]) ? "checked" : ""}><span style="display:block;width:34px;height:34px;border-radius:10px;background:${c}"></span></label>`).join("");
+  $("#logoPrev").innerHTML = logo ? `<img src="${logo}" alt="">` : '<small class="muted">مفيش لوجو</small>';
+}
+$("#logoIn").onchange = (e) => {
+  const file = e.target.files[0]; if (!file) return; const img = new Image();
+  img.onload = () => { const s = Math.min(1, 360 / img.width, 140 / img.height), c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); logo = c.toDataURL("image/png"); if (logo.length > 250000) logo = c.toDataURL("image/webp", 0.85); renderBrandLogo(); };
+  img.src = URL.createObjectURL(file);
+};
+const renderBrandLogo = () => ($("#logoPrev").innerHTML = logo ? `<img src="${logo}" alt="">` : '<small class="muted">مفيش لوجو</small>');
+$("#logoDel").onclick = () => { logo = ""; renderBrandLogo(); };
+$("#brandF").onsubmit = async (e) => {
+  e.preventDefault(); const f = e.target;
+  const patch = { name: f.name.value.trim(), brandName: f.brandName.value.trim(), phone: f.phone.value.trim(), color: f.color.value, logo };
+  try {
+    await db.merge("teachers", me.id, patch); Object.assign(T, patch);
+    await Promise.all(rooms.map((r) => db.merge("rooms", r.id, { brandName: patch.brandName, color: patch.color, logo, teacherName: patch.name })));
+    $("#who").textContent = T.name; toast("اتحفظت الهوية، وهتظهر في كل غرفك ✓");
+  } catch (err) { toast(err.message, "err"); }
+};
+
+// الاشتراك
+function renderPlan() {
+  const on = activeUntil(T), d = daysLeft(T), cur = T.plan === "trial" ? "التجربة المجانية" : SET.plans.find((p) => p.id === T.plan)?.name || T.plan;
+  $("#planBox").innerHTML = `<div class="section-title"><h2>اشتراكي</h2></div>
+    <div class="card" style="margin-bottom:1.5rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap;justify-content:space-between"><div><small class="muted">الباقة الحالية</small><h3 style="margin:0">${esc(cur)} ${on ? '<span class="pill ok">شغالة</span>' : '<span class="pill no">منتهية</span>'}</h3>
+      <span class="muted">${on ? `لحد ${fmtDate(T.expiresAt)} • فاضل ${d} يوم` : "جدّد عشان تقدر تبث"}</span></div><div><small class="muted">عدد الغرف المسموح</small><h3 style="margin:0">${LIMIT[T.plan] >= 999 ? "غير محدود" : LIMIT[T.plan] ?? 1}</h3></div></div>
+    <div class="plans">${SET.plans.map((p) => `<div class="plan ${p.popular ? "pop" : ""}"><h3>${esc(p.name)}</h3><div class="price">${p.price}<small> ${esc(SET.currency || "جنيه")} / شهر</small></div><ul>${(p.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+      <a class="btn ${p.popular ? "p" : "light"} block" target="_blank" rel="noopener" href="https://wa.me/${esc(SET.whatsapp)}?text=${encodeURIComponent(`عايز أشترك في باقة «${p.name}» في حصّتي لايف\nحسابي: ${me.email}`)}"><i class="fa-brands fa-whatsapp"></i> اشترك في الباقة دي</a></div>`).join("")}</div>
+    <p class="muted center" style="margin-top:1.2rem">بعد التحويل، الاشتراك بيتفعّل على حسابك خلال ساعات.</p>`;
+}
+renderBrand(); load();
+</script>
+</body>
+</html>
