@@ -46,7 +46,9 @@ $("#brand").innerHTML = brandHTML();
 const me = await db.me();
 if (!me || me.guest) location.replace("login.html?next=dashboard.html");
 if (isOwner(me)) document.querySelector("#nav").insertAdjacentHTML("beforeend", `<a class="btn sm light" href="admin.html" style="margin-inline-start:auto">لوحة صاحب المنصة</a>`);
-let T = await teacherProfile(me);
+let T;
+try { T = await teacherProfile(me); }
+catch (e) { document.querySelector("main").innerHTML = `<div class="empty" style="margin-top:2rem">حصلت مشكلة في تحميل حسابك: ${esc(e.message)}<br><button class="btn p" onclick="location.reload()" style="margin-top:1rem">حاول تاني</button></div>`; throw e; }
 $("#who").textContent = T.name || me.name || me.email;
 $("#logout").onclick = async () => { await db.logout(); location.href = "login.html"; };
 const SET = await siteSettings();
