@@ -40,6 +40,15 @@ $("#brand").innerHTML = brandHTML("صاحب المنصة");
 const me = await db.me();
 if (!me || !isOwner(me)) { location.replace(me ? "dashboard.html" : "login.html?next=admin.html"); throw 0; }
 $("#logout").onclick = async () => { await db.logout(); location.href = "login.html"; };
+// لوحة صاحب المنصة ما تفتحش غير بعد تفعيل الإيميل (وقواعد الحماية بتتأكد من ده كمان)
+if (!me.verified && !(await db.refreshVerified().catch(() => false))) {
+  $("#nav").classList.add("hide");
+  $("main").innerHTML = `<div class="empty" style="margin-top:2rem"><h2>فعّل إيميلك الأول</h2><p>عشان نتأكد إنك صاحب المنصة، هنبعت رابط تفعيل على <b class="ltr">${esc(me.email)}</b>. افتحه وارجع هنا.</p>
+    <button class="btn p" id="vSend">ابعت رابط التفعيل</button> <button class="btn light" id="vDone">فعّلته، افتح اللوحة</button><p class="muted">لو مش لاقي الرسالة بص في الـ Spam.</p></div>`;
+  $("#vSend").onclick = async (e) => { e.target.disabled = true; try { await db.sendVerify(); toast("اتبعت رابط التفعيل على إيميلك ✓"); } catch (err) { toast(err.message, "err"); e.target.disabled = false; } };
+  $("#vDone").onclick = async () => { try { (await db.refreshVerified()) ? location.reload() : toast("لسه ما اتفعّلش، افتح الرابط اللي في الإيميل", "err"); } catch (err) { toast(err.message, "err"); } };
+  throw 0;
+}
 const tabs = $$("#nav [data-tab]");
 tabs.forEach((b) => (b.onclick = () => { tabs.forEach((x) => x.classList.toggle("on", x === b)); $$(".panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === b.dataset.tab)); }));
 

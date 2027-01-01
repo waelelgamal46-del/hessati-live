@@ -23,7 +23,7 @@ async function firebase() {
   return (fb = mainFb = await load$());
 }
 async function guestFirebase() { if (!fb || fb === mainFb) fb = await load$("guest"); return fb; }
-const fbUser = (u) => (u ? { id: u.uid, email: u.email || "", name: u.displayName || "", guest: u.isAnonymous } : null);
+const fbUser = (u) => (u ? { id: u.uid, email: u.email || "", name: u.displayName || "", guest: u.isAnonymous, verified: u.emailVerified } : null);
 const ERR = {
   "auth/invalid-credential": "البريد أو كلمة المرور غير صحيحة", "auth/wrong-password": "البريد أو كلمة المرور غير صحيحة",
   "auth/user-not-found": "لا يوجد حساب بهذا البريد", "auth/email-already-in-use": "البريد ده متسجّل قبل كده",
@@ -67,7 +67,7 @@ const listeners = new Set(); const fire = () => listeners.forEach((f) => { try {
 if (RT) RT.onmessage = fire;
 function save(d) { localStorage.setItem(KEY, JSON.stringify(d)); RT?.postMessage(1); setTimeout(fire, 0); }
 const delay = (v) => new Promise((r) => setTimeout(() => r(v), 40));
-const pub = (u) => ({ id: u.id, email: u.email || "", name: u.name, guest: !!u.guest });
+const pub = (u) => ({ id: u.id, email: u.email || "", name: u.name, guest: !!u.guest, verified: true });
 const match = (x, where) => Object.entries(where).every(([k, v]) => x[k] === v);
 
 // الإعدادات الافتراضية لحد ما صاحب المنصة يحفظ إعداداته أول مرة
@@ -114,6 +114,12 @@ export const db = {
   async resetPassword(email) {
     if (DEMO) throw new Error("استعادة كلمة المرور بتشتغل بعد ربط Firebase");
     const f = await firebase(); try { await f.authM.sendPasswordResetEmail(f.auth, email.trim()); } catch (e) { throw fbErr(e); }
+  },
+  async sendVerify() { const f = await firebase(); try { await f.authM.sendEmailVerification(f.auth.currentUser); } catch (e) { throw fbErr(e); } },
+  // بعد ما صاحب المنصة يدوس على رابط التفعيل: نجدد بيانات الدخول عشان قواعد الحماية تشوفه متفعّل
+  async refreshVerified() {
+    const f = await firebase(); const u = f.auth.currentUser;
+    try { await u.reload(); if (f.auth.currentUser.emailVerified) await f.auth.currentUser.getIdToken(true); return f.auth.currentUser.emailVerified; } catch (e) { throw fbErr(e); }
   },
   async logout() { if (DEMO) { sessionStorage.removeItem(SESS); return; } const f = await firebase(); await f.authM.signOut(f.auth); },
 
