@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-<link rel="stylesheet" href="assets/css/style.css?v=2">
+<link rel="stylesheet" href="assets/css/style.css?v=3">
 </head>
 <body class="room">
 <header class="r-top">
@@ -52,8 +52,26 @@ const lobby = $("#lobby"), stage = $("#stage"), bar = $("#bar");
 if (!room) { lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">🔍</div><h2>الغرفة دي مش موجودة</h2><p>اتأكد من الرابط اللي وصلك من المدرس.</p></div>`; throw 0; }
 $("#rTitle").textContent = room.title; document.title = room.title + " | حصّتي لايف";
 $("#brandSlot").innerHTML = room.brandName ? `<span class="brand"><span style="color:${esc(room.color || "#8b6cff")}">●</span> ${esc(room.brandName)}</span>` : brandHTML();
+// ---------------------------------------------------- وضع التضمين (جوا موقع منصة تانية)
+const EMBED = P.get("embed") === "1" && window.top !== window;
+if (EMBED) document.body.classList.add("embed");
+const emit = (event, data = {}) => { if (EMBED) try { parent.postMessage({ type: "hessati", event, room: roomId, data }, "*"); } catch {} };
+if (EMBED && (room.allowedDomains || []).length) {
+  let host = ""; try { host = new URL((location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer).hostname; } catch {}
+  const ok = host === location.hostname || room.allowedDomains.some((d) => host === d || host.endsWith("." + d));
+  if (!ok) { lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">🔒</div><h2>الغرفة دي مش مسموح تتعرض هنا</h2><p>صاحب الغرفة محدد مواقع معينة بس للبث.</p></div>`; emit("blocked", { host }); throw 0; }
+}
 let me = await db.me();
-const isHost = !!me && !me.guest && me.id === room.ownerId;
+let isHost = !!me && !me.guest && me.id === room.ownerId, keyHost = false;
+// مدرس المنصة داخل بمفتاح البث (من غير حساب في حصّتي لايف)
+if (!isHost && P.get("host")) {
+  try {
+    const u = await db.guest(P.get("tname") || room.teacherName || "المدرس");
+    await db.set(`rooms/${roomId}/hosts`, { uid: u.id, key: P.get("host"), at: new Date().toISOString() }, u.id);
+    if (DEMO && (await db.get(`rooms/${roomId}/private`, "code"))?.hostKey !== P.get("host")) throw 0;
+    me = u; isHost = keyHost = true;
+  } catch { lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">🔑</div><h2>مفتاح البث مش صحيح</h2><p>اطلب كود التضمين من جديد من لوحة حصّتي لايف.</p></div>`; throw 0; }
+}
 const link = location.origin + location.pathname.replace(/[^/]*$/, "") + "room.html?r=" + roomId;
 
 // ---------------------------------------------------- مشترك: الشات
@@ -84,7 +102,9 @@ isHost ? host() : viewer();
 //                                      المدرس
 // =====================================================================================
 async function host() {
-  const T = await teacherProfile(me); myName = T.name || me.name || "المدرس";
+  const T = keyHost ? { name: P.get("tname") || room.teacherName || "المدرس", brandName: room.brandName, color: room.color, logo: room.logo, status: "active", expiresAt: room.ownerExpires || "2999-01-01" } : await teacherProfile(me);
+  myName = T.name || me.name || "المدرس";
+  if (!keyHost && T.expiresAt && room.ownerExpires !== T.expiresAt) db.merge("rooms", roomId, { ownerExpires: T.status === "suspended" ? "2000-01-01" : T.expiresAt }).catch(() => {});
   $("#rSub").textContent = "إنت المذيع في الغرفة دي"; $("#copyLink").classList.remove("hide"); $("#copyLink").onclick = () => copy(link, "اتنسخ رابط الطلاب ✓");
   const canvas = document.createElement("canvas"); stage.append(canvas);
   const drawEl = document.createElement("div"); drawEl.className = "draw-layer"; stage.append(drawEl);
@@ -100,7 +120,7 @@ async function host() {
       <div class="field"><label>المايك</label><select id="micSel"></select></div>
       <div class="field"><label>جودة البث</label><select id="qSel"><option value="hd">عالية (نت سريع)</option><option value="sd">متوسطة</option><option value="low">منخفضة (نت ضعيف)</option></select></div>
       ${active ? `<button class="btn p lg block" id="goLive"><i class="fa-solid fa-tower-broadcast"></i> ابدأ البث</button>`
-        : `<div class="pill no" style="display:block;padding:.7em;margin-bottom:.6rem">اشتراكك منتهي — جدّده عشان تقدر تبث</div><a class="btn light block" href="dashboard.html#plan">تجديد الاشتراك</a>`}
+        : `<div class="pill no" style="display:block;padding:.7em;margin-bottom:.6rem">اشتراكك منتهي — جدّده عشان تقدر تبث</div>${EMBED ? "" : '<a class="btn light block" href="dashboard.html#plan">تجديد الاشتراك</a>'}`}
       <button class="btn ghost block" id="tryBoard" style="margin-top:.5rem;color:#d9d5ff;border-color:rgba(255,255,255,.15)">جرّب السبورة الأول</button>
     </div></div>`;
   let testCam = null;
@@ -214,14 +234,15 @@ async function host() {
     const s = rid(10), now = new Date().toISOString(); startedAt = Date.now(); peak = 0;
     Object.assign(room, { chatLocked: false, chatMuted: [], kicked: [] });
     try {
-      await db.set("sessions", { roomId, ownerId: me.id, title: room.title, startedAt: now, endedAt: "", peak: 0 }, s);
+      await db.set("sessions", { roomId, ownerId: room.ownerId, host: keyHost ? "key" : "owner", title: room.title, startedAt: now, endedAt: "", peak: 0 }, s);
       await db.merge("rooms", roomId, { status: "live", session: s, startedAt: now, chatLocked: false, chatMuted: [], kicked: [], brandName: T.brandName || "", color: T.color || "#6d4aff", logo: T.logo || "", teacherName: myName });
     } catch (e) { toast(e.message, "err"); lobby.classList.remove("hide"); return; }
     bc = new Broadcaster(roomId, studio.stream(), { onViewers: renderPeople, quality: $("#qSel")?.value || "hd", max: MAX_VIEWERS, isBlocked: (u) => (room.kicked || []).includes(u) });
     await bc.start(s); await startChat(s);
     $("#liveBadge").classList.remove("hide"); $("#timer").classList.remove("hide"); $("#viewers").classList.remove("hide");
     tick = setInterval(() => ($("#timer b").textContent = fmtDur((Date.now() - startedAt) / 1000)), 1000);
-    renderBar(); renderFoot(); renderTools(); toast("إنت على الهوا 🔴 ابعت رابط الطلاب"); copy(link, "إنت على الهوا 🔴 — رابط الطلاب اتنسخ");
+    renderBar(); renderFoot(); renderTools(); emit("live", { session: s });
+    if (EMBED) toast("إنت على الهوا 🔴 الطلاب هيدخلوا من صفحة الحصة"); else copy(link, "إنت على الهوا 🔴 — رابط الطلاب اتنسخ");
     addEventListener("beforeunload", warn);
   }
   const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
@@ -230,10 +251,10 @@ async function host() {
     bc?.stop(); bc = null; clearInterval(tick); removeEventListener("beforeunload", warn);
     await db.merge("rooms", roomId, { status: "idle", endedAt: new Date().toISOString() }).catch(() => {});
     await db.merge("sessions", session, { endedAt: new Date().toISOString(), peak }).catch(() => {});
-    $("#liveBadge").classList.add("hide"); $("#timer").classList.add("hide");
+    $("#liveBadge").classList.add("hide"); $("#timer").classList.add("hide"); emit("ended", { session, peak, seconds: Math.round((Date.now() - startedAt) / 1000) });
     lobby.classList.remove("hide");
     lobby.innerHTML = `<div class="lobby-card narrow center"><div class="wait-art">🎉</div><h2>الحصة خلصت</h2><p>مدتها ${fmtDur((Date.now() - startedAt) / 1000)} • أعلى حضور ${peak} طالب</p>
-      <a class="btn p block" href="dashboard.html#attendance">شوف تقرير الحضور</a><button class="btn ghost block" style="margin-top:.5rem;color:#d9d5ff;border-color:rgba(255,255,255,.15)" onclick="location.reload()">بث جديد في نفس الغرفة</button></div>`;
+      ${keyHost || EMBED ? "" : '<a class="btn p block" href="dashboard.html#attendance">شوف تقرير الحضور</a>'}<button class="btn ghost block" style="margin-top:.5rem;color:#d9d5ff;border-color:rgba(255,255,255,.15)" onclick="location.reload()">بث جديد في نفس الغرفة</button></div>`;
     renderBar();
   }
 
@@ -271,6 +292,12 @@ async function viewer() {
   $("#rSub").textContent = room.teacherName ? "مع " + room.teacherName : "";
   $("#copyLink").classList.add("hide");
   const saved = JSON.parse(localStorage.getItem("hessati_me") || "{}");
+  // المنصة بتبعت اسم الطالب ورقمه، فيدخل علطول من غير فورم
+  if (P.get("name") && (!room.hasCode || P.get("code"))) {
+    const info = { name: P.get("name").slice(0, 40), phone: (P.get("phone") || "").slice(0, 15), code: P.get("code") || "" };
+    try { const u = await db.guest(info.name); if (room.hasCode && !(await codeOk(u, info.code))) throw new Error("كود الحصة اللي المنصة بعتته مش صحيح"); return enter(u, info); }
+    catch (err) { toast(err.message, "err"); }
+  }
   lobby.innerHTML = `<form class="lobby-card narrow" id="joinF"><div class="center"><div class="wait-art">🎓</div><h2>أهلًا بيك في الحصة</h2><p>${esc(room.title)}</p></div>
     <div class="field"><label>اسمك</label><input name="name" required maxlength="40" value="${esc(saved.name || "")}" placeholder="الاسم بالكامل"></div>
     <div class="field"><label>رقم الموبايل</label><input name="phone" class="ltr" inputmode="tel" required maxlength="15" value="${esc(saved.phone || "")}" placeholder="01xxxxxxxxx"></div>
@@ -312,9 +339,9 @@ async function enter(user, info) {
   function stopView() { viewerObj?.close(); viewerObj = null; att?.stop(); att = null; vid.srcObject = null; vid.hidden = true; wm.hidden = true; over.innerHTML = ""; }
   await db.watchDoc("rooms", roomId, async (d) => {
     if (!d || out) return; room = d; chatBox(); renderChat(lastChat);
-    if ((d.kicked || []).includes(meRef.id) && d.status === "live") { out = true; stopView(); chatUnsub?.(); session = ""; chatBox(); $("#msgs").innerHTML = ""; return waiting("المدرس أخرجك من الحصة", "لو فيه سوء فهم تواصل مع المدرس.", "🚪"); }
+    if ((d.kicked || []).includes(meRef.id) && d.status === "live") { out = true; emit("kicked"); stopView(); chatUnsub?.(); session = ""; chatBox(); $("#msgs").innerHTML = ""; return waiting("المدرس أخرجك من الحصة", "لو فيه سوء فهم تواصل مع المدرس.", "🚪"); }
     if (d.status === "live" && d.session) {
-      if (cur === d.session) return; cur = d.session; wasLive = true; lobby.classList.add("hide");
+      if (cur === d.session) return; cur = d.session; wasLive = true; lobby.classList.add("hide"); emit("joined", { session: d.session });
       $("#liveBadge").classList.remove("hide"); await startChat(d.session);
       viewerObj = new Viewer(roomId, meRef, info, {
         onStream: (s) => { vid.srcObject = s; vid.hidden = false; wm.hidden = false; vid.play().catch(() => { vid.muted = true; vid.play(); over.innerHTML = `<button class="btn p lg" id="unmute"><i class="fa-solid fa-volume-high"></i> دوس هنا عشان تسمع الصوت</button>`; $("#unmute").onclick = () => { vid.muted = false; vid.play(); over.innerHTML = ""; }; }); },
@@ -324,7 +351,7 @@ async function enter(user, info) {
       await viewerObj.connect(d.session);
       att = new Attendance(roomId, d.session, d.ownerId, meRef, info); att.start().catch(() => {});
     } else {
-      $("#liveBadge").classList.add("hide"); if (cur) { stopView(); cur = ""; }
+      $("#liveBadge").classList.add("hide"); if (cur) { stopView(); cur = ""; emit("ended"); }
       waiting(wasLive ? "الحصة خلصت 👋" : "الحصة لسه ما بدأتش", wasLive ? "شكرًا لحضورك!" : "سيب الصفحة مفتوحة، وأول ما المدرس يبدأ هتدخل لوحدك.", wasLive ? "🎉" : "⏳");
     }
   });

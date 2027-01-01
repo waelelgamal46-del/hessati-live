@@ -6,7 +6,7 @@
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-<link rel="stylesheet" href="assets/css/style.css?v=2">
+<link rel="stylesheet" href="assets/css/style.css?v=3">
 </head>
 <body>
 <header class="app-top"><div class="wrap">
@@ -70,7 +70,7 @@ function renderTeachers() {
 $("#q").oninput = renderTeachers;
 document.addEventListener("click", async (e) => {
   const s = e.target.closest("[data-sub]"), su = e.target.closest("[data-sus]");
-  if (su) { const t = teachers.find((x) => x.id === su.dataset.sus), st = t.status === "suspended" ? "active" : "suspended"; await db.merge("teachers", t.id, { status: st }); toast(st === "suspended" ? "اتوقف الحساب" : "اتفعّل الحساب"); load(); }
+  if (su) { const t = teachers.find((x) => x.id === su.dataset.sus), st = t.status === "suspended" ? "active" : "suspended"; await db.merge("teachers", t.id, { status: st }); await Promise.all(rooms.filter((r) => r.ownerId === t.id).map((r) => db.merge("rooms", r.id, { ownerExpires: st === "suspended" ? "2000-01-01" : t.expiresAt }).catch(() => {}))); toast(st === "suspended" ? "اتوقف الحساب" : "اتفعّل الحساب"); load(); }
   if (s) {
     const t = teachers.find((x) => x.id === s.dataset.sub);
     const m = modal(`<h3>تفعيل اشتراك: ${esc(t.name)}</h3><form id="sf">
@@ -81,7 +81,8 @@ document.addEventListener("click", async (e) => {
     $("#sf", m.el).onsubmit = async (ev) => {
       ev.preventDefault(); const f = ev.target, start = f.extend.checked && new Date(t.expiresAt) > new Date() ? new Date(t.expiresAt) : new Date();
       start.setMonth(start.getMonth() + +f.months.value);
-      await db.merge("teachers", t.id, { plan: f.plan.value, status: "active", expiresAt: start.toISOString() }); m.close(); toast(`اتفعّل لحد ${fmtDate(start.toISOString())} ✓`); load();
+      await db.merge("teachers", t.id, { plan: f.plan.value, status: "active", expiresAt: start.toISOString() });
+      await Promise.all(rooms.filter((r) => r.ownerId === t.id).map((r) => db.merge("rooms", r.id, { ownerExpires: start.toISOString() }).catch(() => {}))); m.close(); toast(`اتفعّل لحد ${fmtDate(start.toISOString())} ✓`); load();
     };
   }
 });

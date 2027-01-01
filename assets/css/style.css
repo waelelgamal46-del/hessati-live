@@ -224,3 +224,10 @@ body.room { background: var(--dark); color: #eceaff; height: 100vh; height: 100d
 .cta-band { background: var(--grad); color: #fff; border-radius: 26px; padding: 2.6rem; text-align: center; }
 footer.site { background: var(--dark); color: #8f89c4; padding: 2rem 0; text-align: center; font-size: .9rem; }
 @media (max-width: 860px) { .hero .wrap { grid-template-columns: 1fr; } .site-top nav { display: none; } .mock { transform: none; } .plan.pop { transform: none; } }
+
+/* وضع التضمين جوا مواقع المنصات */
+body.embed #copyLink { display: none !important; }
+body.embed .r-top .brand { pointer-events: none; }
+.code-box { background: #0f0c24; color: #e6e2ff; border-radius: 12px; padding: .9rem 1rem; font: 13px/1.6 ui-monospace, Consolas, monospace; direction: ltr; text-align: left; white-space: pre-wrap; word-break: break-all; margin: .4rem 0 .8rem; max-height: 220px; overflow: auto; }
+.code-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-top: .8rem; }
+.code-head b { font-size: .95rem; }

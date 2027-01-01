@@ -6,16 +6,23 @@ export const DEMO = !firebaseConfig.apiKey || !firebaseConfig.projectId;
 const owners = OWNER_EMAILS.map((e) => e.trim().toLowerCase()).concat(DEMO ? ["admin@demo.com"] : []);
 export const isOwner = (u) => !!u?.email && owners.includes(u.email.toLowerCase());
 
-let fb = null;
-async function firebase() {
-  if (fb) return fb;
+let fb = null, mainFb = null;
+// تطبيقين Firebase: واحد للمدرسين (الدخول محفوظ على الجهاز)، وواحد للطلاب والمدرس الداخل بمفتاح
+// (الدخول محفوظ في التاب بس) عشان دخول الطالب ما يطلّعش المدرس من حسابه لو اتفتحوا على نفس المتصفح
+async function load$(name) {
   const base = `https://www.gstatic.com/firebasejs/${FB_VER}/`;
   const [appM, authM, fsM] = await Promise.all([import(base + "firebase-app.js"), import(base + "firebase-auth.js"), import(base + "firebase-firestore.js")]);
-  const app = appM.initializeApp(firebaseConfig);
-  const auth = authM.getAuth(app), store = fsM.getFirestore(app);
+  const app = name ? appM.initializeApp(firebaseConfig, name) : appM.initializeApp(firebaseConfig);
+  const auth = name ? authM.initializeAuth(app, { persistence: authM.browserSessionPersistence }) : authM.getAuth(app);
+  const store = fsM.getFirestore(app);
   const ready = new Promise((res) => { const off = authM.onAuthStateChanged(auth, (u) => { off(); res(u); }); });
-  return (fb = { authM, fsM, auth, store, ready });
+  return { authM, fsM, auth, store, ready };
 }
+async function firebase() {
+  if (fb) return fb;
+  return (fb = mainFb = await load$());
+}
+async function guestFirebase() { if (!fb || fb === mainFb) fb = await load$("guest"); return fb; }
 const fbUser = (u) => (u ? { id: u.uid, email: u.email || "", name: u.displayName || "", guest: u.isAnonymous } : null);
 const ERR = {
   "auth/invalid-credential": "البريد أو كلمة المرور غير صحيحة", "auth/wrong-password": "البريد أو كلمة المرور غير صحيحة",
@@ -42,7 +49,8 @@ function seed() {
       { id: "demo-room", ownerId: "t1", title: "فيزياء — تالتة ثانوي", hasCode: false, chatLocked: false, chatMuted: [], kicked: [], teacherName: "أ. محمد سامي", brandName: "أكاديمية سامي", color: "#6d4aff", status: "idle", session: "", createdAt: iso(-5 * day) },
       { id: "math-101", ownerId: "t1", title: "رياضيات — أولى إعدادي", hasCode: true, chatLocked: false, chatMuted: [], kicked: [], teacherName: "أ. محمد سامي", brandName: "أكاديمية سامي", color: "#6d4aff", status: "idle", session: "", createdAt: iso(-2 * day) },
     ],
-    "rooms/math-101/private": [{ id: "code", code: "1234" }],
+    "rooms/math-101/private": [{ id: "code", code: "1234", hostKey: "demo-key-math" }],
+    "rooms/demo-room/private": [{ id: "code", code: "", hostKey: "demo-key-physics" }],
     sessions: [
       { id: "s_old1", roomId: "demo-room", ownerId: "t1", title: "فيزياء — تالتة ثانوي", startedAt: iso(-2 * day), endedAt: iso(-2 * day + 5400e3), peak: 14 },
     ],
@@ -66,8 +74,8 @@ const match = (x, where) => Object.entries(where).every(([k, v]) => x[k] === v);
 export const DEFAULT_SETTINGS = { whatsapp: "", currency: "جنيه",
   plans: [
         { id: "basic", name: "الأساسية", price: 300, features: ["غرفة بث واحدة", "لحد 20 طالب في الحصة", "سبورة ومشاركة شاشة", "تسجيل الحصص"] },
-        { id: "pro", name: "الاحترافية", price: 500, popular: true, features: ["5 غرف بث", "لحد 20 طالب في الحصة", "لوجو واسم الأكاديمية على البث", "تقارير الحضور والغياب"] },
-        { id: "academy", name: "الأكاديمية", price: 1200, features: ["غرف غير محدودة", "أكتر من مدرس", "دعم فني مباشر", "دومين خاص"] },
+        { id: "pro", name: "الاحترافية", price: 500, popular: true, features: ["5 غرف بث", "لحد 20 طالب في الحصة", "لوجو واسم الأكاديمية على البث", "تقارير الحضور والغياب", "تضمين في موقعك"] },
+        { id: "academy", name: "المنصات", price: 1200, features: ["غرف غير محدودة", "تضمين البث جوا موقع منصتك", "أكتر من مدرس بمفاتيح بث", "دعم فني مباشر"] },
       ] };
 export const siteSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await db.get("settings", "site").catch(() => null)) || {}) });
 
@@ -99,8 +107,8 @@ export const db = {
       if (!u) { u = { id: "g_" + uid(), name, guest: true }; d.users.push(u); save(d); sessionStorage.setItem(SESS, u.id); }
       return pub(u);
     }
-    const f = await firebase(); await f.ready;
-    try { const u = f.auth.currentUser && f.auth.currentUser.isAnonymous ? f.auth.currentUser : (await f.authM.signInAnonymously(f.auth)).user; return { ...fbUser(u), name }; }
+    const f = await guestFirebase(); await f.ready;
+    try { const u = f.auth.currentUser || (await f.authM.signInAnonymously(f.auth)).user; return { ...fbUser(u), name }; }
     catch (e) { throw fbErr(e); }
   },
   async resetPassword(email) {

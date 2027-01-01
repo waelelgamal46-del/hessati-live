@@ -6,7 +6,7 @@
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-<link rel="stylesheet" href="assets/css/style.css?v=2">
+<link rel="stylesheet" href="assets/css/style.css?v=3">
 </head>
 <body>
 <header class="app-top"><div class="wrap">
@@ -31,6 +31,7 @@
     <form class="card" id="brandF" style="max-width:640px">
       <div class="row"><div class="field"><label>اسمك زي ما يظهر للطلاب</label><input name="name" required></div><div class="field"><label>اسم الأكاديمية أو السنتر</label><input name="brandName" placeholder="مثال: أكاديمية النجاح"></div></div>
       <div class="field"><label>رقم الموبايل</label><input name="phone" class="ltr" inputmode="tel"></div>
+      <div class="field"><label>المواقع المسموح تعرض غرفك (للتضمين) — كل موقع في سطر</label><textarea name="domains" class="ltr" rows="2" placeholder="awaadsyam.com"></textarea><small class="muted">سيبها فاضية لو مش عايز تحدد. المواقع الفرعية بتتسمح تلقائي.</small></div>
       <div class="field"><label>اللون الأساسي</label><div class="color-row" id="colors"></div></div>
       <div class="field"><label>اللوجو (PNG بخلفية شفافة أحسن)</label><div style="display:flex;gap:1rem;align-items:center"><div class="logo-prev" id="logoPrev"></div><div><label class="btn light sm"><i class="fa-solid fa-upload"></i> رفع لوجو<input type="file" accept="image/*" id="logoIn" hidden></label> <button type="button" class="btn ghost sm" id="logoDel">إزالة</button></div></div></div>
       <button class="btn p">حفظ</button>
@@ -62,7 +63,12 @@ if (location.hash && $(`[data-panel="${location.hash.slice(1)}"]`)) show(locatio
 let rooms = [], sessions = [];
 async function load() {
   [rooms, sessions] = await Promise.all([db.list("rooms", { ownerId: me.id }), db.list("sessions", { ownerId: me.id })]); sessions.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  await Promise.all(rooms.filter((r) => r.hasCode).map(async (r) => (r.code = (await db.get(`rooms/${r.id}/private`, "code").catch(() => null))?.code || "")));
+  await Promise.all(rooms.map(async (r) => {
+    const pv = (await db.get(`rooms/${r.id}/private`, "code").catch(() => null)) || {};
+    r.code = pv.code || ""; r.hostKey = pv.hostKey || "";
+    const exp = T.status === "suspended" ? "2000-01-01" : T.expiresAt;
+    if (r.ownerExpires !== exp) db.merge("rooms", r.id, { ownerExpires: exp }).catch(() => {});
+  }));
   renderAll();
 }
 function renderAll() { renderBanner(); renderStats(); renderRooms(); renderSessions(); renderPlan(); }
@@ -83,6 +89,7 @@ function renderRooms() {
     ${r.code ? `<small class="muted">كود الدخول: <b class="ltr">${esc(r.code)}</b></small>` : ""}
     <div class="room-actions"><a class="btn p sm" href="room.html?r=${encodeURIComponent(r.id)}"><i class="fa-solid fa-tower-broadcast"></i> ادخل وابدأ البث</a>
       <a class="btn sm light" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`رابط حصة «${r.title}» المباشرة:\n${roomLink(r.id)}${r.code ? "\nكود الدخول: " + r.code : ""}`)}"><i class="fa-brands fa-whatsapp"></i></a>
+      <button class="btn sm light" data-embed="${r.id}" title="تضمين في موقع منصة"><i class="fa-solid fa-code"></i></button>
       <button class="btn sm light" data-edit="${r.id}"><i class="fa-solid fa-pen"></i></button><button class="btn sm ghost" data-del="${r.id}"><i class="fa-solid fa-trash"></i></button></div></div>`).join("")
     : `<div class="empty">اعمل أول غرفة بث ليك 👆 وابعت رابطها للطلاب</div>`;
 }
@@ -90,6 +97,7 @@ document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]"), ed = e.target.closest("[data-edit]"), dl = e.target.closest("[data-del]");
   if (c) copy(roomLink(c.dataset.copy), "اتنسخ رابط الطلاب ✓");
   if (ed) roomForm(rooms.find((r) => r.id === ed.dataset.edit));
+  const em = e.target.closest("[data-embed]"); if (em) embedBox(rooms.find((r) => r.id === em.dataset.embed));
   if (dl && confirm("حذف الغرفة دي؟ الرابط بتاعها هيبطل يشتغل.")) { await db.remove("rooms", dl.dataset.del); toast("اتحذفت"); load(); }
 });
 $("#newRoom").onclick = () => {
@@ -104,12 +112,50 @@ function roomForm(r = {}) {
   $("#rf", m.el).onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     const code = f.code.value.trim();
-    const data = { title: f.title.value.trim(), hasCode: !!code, ownerId: me.id, brandName: T.brandName || "", color: T.color || "", logo: T.logo || "", teacherName: T.name || "" };
+    const data = { title: f.title.value.trim(), hasCode: !!code, ownerId: me.id, brandName: T.brandName || "", color: T.color || "", logo: T.logo || "", teacherName: T.name || "", allowedDomains: T.allowedDomains || [], ownerExpires: T.expiresAt };
     try {
       const id = r.id || rid(8);
       if (r.id) await db.merge("rooms", id, data); else await db.set("rooms", { ...data, status: "idle", session: "", chatLocked: false, chatMuted: [], kicked: [], createdAt: new Date().toISOString() }, id);
-      await db.set(`rooms/${id}/private`, { code }, "code"); m.close(); toast("اتحفظت ✓"); load(); }
+      await db.set(`rooms/${id}/private`, { code, hostKey: r.hostKey || rid(20) }, "code"); m.close(); toast("اتحفظت ✓"); load(); }
     catch (err) { toast(err.message, "err"); }
+  };
+}
+
+// كود التضمين للمنصات
+function embedBox(r) {
+  const js = base + "embed.js";
+  const teacher = `<div id="hessati-live"></div>
+<script src="${js}"><\/script>
+<script>
+  HessatiLive.mount("#hessati-live", {
+    room: "${r.id}",
+    hostKey: "${r.hostKey}",   // سري: يتحط في صفحة المدرس بس
+    teacherName: "${(T.name || "").replace(/"/g, "")}"
+  });
+<\/script>`;
+  const student = `<div id="hessati-live"></div>
+<script src="${js}"><\/script>
+<script>
+  HessatiLive.mount("#hessati-live", {
+    room: "${r.id}",
+    name: "اسم الطالب من منصتك",
+    phone: "رقم الطالب"${r.hasCode ? `,\n    code: "${r.code}"` : ""},
+    onEvent: (event, data) => console.log(event, data) // joined / ended / kicked
+  });
+<\/script>`;
+  const m = modal(`<h3><i class="fa-solid fa-code"></i> تضمين «${esc(r.title)}» في موقع منصة</h3>
+    <p class="muted" style="margin-top:-.4rem">المنصة تحط الكود ده في صفحاتها، والبث يفتح جوا موقعها بهويتك، والطالب يدخل باسمه علطول.</p>
+    <div class="code-head"><b>1) صفحة المدرس (اللي هيبث)</b><button class="btn sm light" data-cp="t"><i class="fa-regular fa-copy"></i> نسخ</button></div>
+    <pre class="code-box" id="cT">${esc(teacher)}</pre>
+    <div class="code-head"><b>2) صفحة الطالب</b><button class="btn sm light" data-cp="s"><i class="fa-regular fa-copy"></i> نسخ</button></div>
+    <pre class="code-box" id="cS">${esc(student)}</pre>
+    <p class="muted" style="font-size:.86rem">🔒 مفتاح المدرس (hostKey) سري: لو اتسرّب دوس «مفتاح جديد» والقديم هيبطل. ولتأمين أكتر حدد المواقع المسموحة من «هوية الأكاديمية».</p>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap"><a class="btn sm light" href="platforms.html" target="_blank">دليل الربط للمنصات</a><a class="btn sm light" href="embed-demo.html?r=${encodeURIComponent(r.id)}&host=${encodeURIComponent(r.hostKey)}" target="_blank">جرّب التضمين</a><button class="btn sm ghost" id="newKey">مفتاح جديد</button></div>`, { wide: true });
+  m.el.querySelector('[data-cp="t"]').onclick = () => copy(teacher, "اتنسخ كود صفحة المدرس ✓");
+  m.el.querySelector('[data-cp="s"]').onclick = () => copy(student, "اتنسخ كود صفحة الطالب ✓");
+  m.el.querySelector("#newKey").onclick = async () => {
+    if (!confirm("عمل مفتاح جديد؟ كود المدرس القديم هيبطل يشتغل.")) return;
+    r.hostKey = rid(20); await db.set(`rooms/${r.id}/private`, { code: r.code || "", hostKey: r.hostKey }, "code"); m.close(); toast("اتعمل مفتاح جديد ✓"); embedBox(r);
   };
 }
 
@@ -136,7 +182,7 @@ document.addEventListener("click", async (e) => {
 const COLORS = ["#6d4aff", "#1a73e8", "#0f9d58", "#e5303f", "#f4a100", "#0b1430", "#d4a537", "#c2185b"];
 let logo = T.logo || "";
 function renderBrand() {
-  const f = $("#brandF"); f.name.value = T.name || ""; f.brandName.value = T.brandName || ""; f.phone.value = T.phone || "";
+  const f = $("#brandF"); f.domains.value = (T.allowedDomains || []).join("\n"); f.name.value = T.name || ""; f.brandName.value = T.brandName || ""; f.phone.value = T.phone || "";
   $("#colors").innerHTML = COLORS.map((c) => `<label><input type="radio" name="color" value="${c}" ${c === (T.color || COLORS[0]) ? "checked" : ""}><span style="display:block;width:34px;height:34px;border-radius:10px;background:${c}"></span></label>`).join("");
   $("#logoPrev").innerHTML = logo ? `<img src="${logo}" alt="">` : '<small class="muted">مفيش لوجو</small>';
 }
@@ -149,10 +195,11 @@ const renderBrandLogo = () => ($("#logoPrev").innerHTML = logo ? `<img src="${lo
 $("#logoDel").onclick = () => { logo = ""; renderBrandLogo(); };
 $("#brandF").onsubmit = async (e) => {
   e.preventDefault(); const f = e.target;
-  const patch = { name: f.name.value.trim(), brandName: f.brandName.value.trim(), phone: f.phone.value.trim(), color: f.color.value, logo };
+  const allowedDomains = f.domains.value.split(/[\s,]+/).map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "")).filter(Boolean);
+  const patch = { name: f.name.value.trim(), brandName: f.brandName.value.trim(), phone: f.phone.value.trim(), color: f.color.value, logo, allowedDomains };
   try {
     await db.merge("teachers", me.id, patch); Object.assign(T, patch);
-    await Promise.all(rooms.map((r) => db.merge("rooms", r.id, { brandName: patch.brandName, color: patch.color, logo, teacherName: patch.name })));
+    await Promise.all(rooms.map((r) => db.merge("rooms", r.id, { brandName: patch.brandName, color: patch.color, logo, teacherName: patch.name, allowedDomains })));
     $("#who").textContent = T.name; toast("اتحفظت الهوية، وهتظهر في كل غرفك ✓");
   } catch (err) { toast(err.message, "err"); }
 };

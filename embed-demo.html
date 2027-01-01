@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تجربة التضمين — منصة تعليمية تجريبية</title>
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; font-family: Cairo, sans-serif; background: #f3f6fb; color: #14213d; }
+  header { background: #0b5394; color: #fff; padding: .9rem 1.4rem; display: flex; align-items: center; gap: 1rem; }
+  header b { font-size: 1.2rem; } header small { opacity: .8; }
+  .note { background: #fff7e0; border-bottom: 1px solid #f1d98a; padding: .5rem 1.4rem; font-size: .9rem; }
+  main { max-width: 1200px; margin: 1.4rem auto; padding: 0 1rem; }
+  .card { background: #fff; border-radius: 14px; padding: 1.2rem; box-shadow: 0 4px 18px rgba(0,0,0,.06); margin-bottom: 1rem; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: end; }
+  label { display: block; font-size: .85rem; font-weight: 700; margin-bottom: .25rem; }
+  input { font: inherit; padding: .5rem .7rem; border: 1px solid #cfd8e3; border-radius: 8px; min-width: 180px; }
+  button, .btn { font: inherit; font-weight: 700; border: 0; border-radius: 9px; padding: .55rem 1rem; background: #0b5394; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+  .btn.alt { background: #e8eef7; color: #0b5394; }
+  h2 { margin: 0 0 .6rem; font-size: 1.2rem; }
+  pre { background: #0f172a; color: #e2e8f0; padding: .8rem; border-radius: 10px; direction: ltr; text-align: left; font-size: 12px; overflow: auto; max-height: 160px; }
+  #log { direction: ltr; text-align: left; font-size: 12px; color: #475569; }
+</style>
+</head>
+<body>
+<header><b>🎓 منصة النجاح التعليمية</b><small>(موقع تجريبي بيوضّح إزاي أي منصة تحط «حصّتي لايف» جواها)</small></header>
+<div class="note">الصفحة دي مثال لموقع منصة تانية. البث اللي تحت جاي من «حصّتي لايف» بالتضمين، والطالب بيدخل باسمه من المنصة علطول.</div>
+<main>
+  <div class="card" id="setup">
+    <h2>اختار تجرب بإيه</h2>
+    <div class="row">
+      <div><label>رقم الغرفة</label><input id="room"></div>
+      <div><label>مفتاح المدرس (hostKey)</label><input id="key" class="ltr"></div>
+      <div><label>اسم الطالب (كأنه مسجّل في المنصة)</label><input id="sname" value="أحمد محمود"></div>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <a class="btn" id="asT" target="_blank">افتح صفحة المدرس في تاب جديد</a>
+      <a class="btn alt" id="asS" target="_blank">افتح صفحة الطالب في تاب جديد</a>
+    </div>
+    <p style="font-size:.85rem;color:#64748b;margin-bottom:0">عشان تجرب الاتنين على نفس الجهاز افتح كل واحد في تاب لوحده (أو الطالب من الموبايل).</p>
+  </div>
+  <div class="card" id="view" hidden>
+    <h2 id="vTitle"></h2>
+    <div id="hessati-live"></div>
+    <h2 style="margin-top:1rem;font-size:1rem">الأحداث اللي وصلت للمنصة من البث</h2>
+    <div id="log">—</div>
+  </div>
+</main>
+<script src="embed.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const room = document.getElementById("room"), key = document.getElementById("key"), sname = document.getElementById("sname");
+  room.value = q.get("r") || ""; key.value = q.get("host") || "";
+  const link = (as) => "embed-demo.html?" + new URLSearchParams({ r: room.value, host: key.value, as, name: sname.value });
+  const upd = () => { document.getElementById("asT").href = link("teacher"); document.getElementById("asS").href = link("student"); };
+  [room, key, sname].forEach((i) => i.addEventListener("input", upd)); upd();
+  const as = q.get("as");
+  if (as && q.get("r")) {
+    document.getElementById("setup").hidden = true; document.getElementById("view").hidden = false;
+    document.getElementById("vTitle").textContent = as === "teacher" ? "🎥 صفحة المدرس جوا المنصة" : "📺 صفحة الحصة للطالب: " + (q.get("name") || "");
+    const log = document.getElementById("log"); const lines = [];
+    HessatiLive.mount("#hessati-live", as === "teacher"
+      ? { room: q.get("r"), hostKey: q.get("host"), teacherName: "أ. مدرس المنصة", onEvent: ev }
+      : { room: q.get("r"), name: q.get("name") || "طالب", phone: "01000000000", onEvent: ev });
+    function ev(e, d) { lines.unshift(new Date().toLocaleTimeString() + "  " + e + "  " + JSON.stringify(d)); log.textContent = lines.slice(0, 8).join("\n"); log.style.whiteSpace = "pre"; }
+  }
+</script>
+</body>
+</html>

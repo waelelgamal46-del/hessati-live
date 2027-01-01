@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>حصّتي لايف للمنصات — ضيف البث المباشر لموقعك في دقايق</title>
+<meta name="description" content="ضيف بث مباشر بسبورة وتسجيل وحضور جوا موقع منصتك التعليمية بسطرين كود، بدل الاشتراك في أدوات أجنبية.">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="assets/css/style.css?v=3">
+</head>
+<body>
+<header class="site-top"><div class="wrap">
+  <span id="brand"></span>
+  <nav><a href="#how">إزاي بيشتغل</a><a href="#code">الكود</a><a href="#events">الأحداث</a><a href="#faq">أسئلة</a></nav>
+  <a class="btn sm light" href="login.html">دخول</a><a class="btn sm p" href="login.html#register">ابدأ مجانًا</a>
+</div></header>
+
+<section class="hero"><div class="wrap" style="grid-template-columns:1fr">
+  <div style="max-width:760px">
+    <h1>البث المباشر <em>جوا موقع منصتك</em>… بسطرين كود</h1>
+    <p>بدل ما منصتك تشترك في أداة بث أجنبية وتبعت الطلاب لموقع تاني، ضيف «حصّتي لايف» جوا صفحاتك: بهويتك ولوجو منصتك، والطالب يدخل باسمه علطول من غير ما يكتب أي بيانات، وكل حضور بيتسجّل.</p>
+    <div class="hero-cta"><a class="btn p lg" href="login.html#register">جرّب 7 أيام مجانًا</a><a class="btn lg ghost" style="color:#fff;border-color:rgba(255,255,255,.25)" href="#code">شوف الكود</a></div>
+  </div>
+</div></section>
+
+<section class="sec" id="how"><div class="wrap">
+  <h2>إزاي بيشتغل؟</h2><p class="lead">3 خطوات وتبقى منصتك فيها بث مباشر كامل.</p>
+  <div class="steps">
+    <div class="step"><h3>اعمل غرفة لكل مجموعة</h3><p class="muted">من لوحة حصّتي لايف، وحط لوجو منصتك ولونها.</p></div>
+    <div class="step"><h3>انسخ كود التضمين</h3><p class="muted">دوس زرار <i class="fa-solid fa-code"></i> جنب الغرفة، هتلاقي كود لصفحة المدرس وكود لصفحة الطالب.</p></div>
+    <div class="step"><h3>حطه في موقعك</h3><p class="muted">والبث يفتح جوا صفحتك. منصتك بتبعت اسم الطالب ورقمه من حسابه عندك.</p></div>
+  </div>
+  <div class="features" style="margin-top:2rem">
+    <div class="feat"><div class="ic"><i class="fa-solid fa-user-check"></i></div><h3>دخول الطالب تلقائي</h3><p>اسمه ورقمه جايين من منصتك، فمفيش فورم ولا حسابات جديدة.</p></div>
+    <div class="feat"><div class="ic"><i class="fa-solid fa-key"></i></div><h3>مفتاح بث للمدرس</h3><p>المدرس يبث من صفحته في منصتك بمفتاح سري، من غير حساب في حصّتي لايف.</p></div>
+    <div class="feat"><div class="ic"><i class="fa-solid fa-shield-halved"></i></div><h3>مواقع مسموحة بس</h3><p>حدد دومين منصتك، والغرفة ترفض تشتغل على أي موقع تاني.</p></div>
+    <div class="feat"><div class="ic"><i class="fa-solid fa-bolt"></i></div><h3>أحداث لمنصتك</h3><p>منصتك بتعرف لما الطالب يدخل أو الحصة تخلص، وتقدر تسجّل ده عندها.</p></div>
+  </div>
+</div></section>
+
+<section class="sec alt" id="code"><div class="wrap" style="max-width:860px">
+  <h2>الكود</h2><p class="lead">الكود الجاهز بأرقام غرفتك بتلاقيه في لوحتك. ده شكله:</p>
+  <h3>صفحة الطالب</h3>
+  <pre class="code-box" style="max-height:none">&lt;div id="hessati-live"&gt;&lt;/div&gt;
+&lt;script src="https://hessati-live.web.app/embed.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  HessatiLive.mount("#hessati-live", {
+    room: "ROOM_ID",
+    name: "اسم الطالب",      // من حسابه في منصتك
+    phone: "01xxxxxxxxx",
+    onEvent: (event, data) =&gt; console.log(event, data)
+  });
+&lt;/script&gt;</pre>
+  <h3>صفحة المدرس</h3>
+  <pre class="code-box" style="max-height:none">&lt;div id="hessati-live"&gt;&lt;/div&gt;
+&lt;script src="https://hessati-live.web.app/embed.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  HessatiLive.mount("#hessati-live", {
+    room: "ROOM_ID",
+    hostKey: "HOST_KEY",      // سري — يتحط في صفحة المدرس بس
+    teacherName: "أ. اسم المدرس"
+  });
+&lt;/script&gt;</pre>
+  <h3>من غير JavaScript (للمواقع الجاهزة زي ووردبريس)</h3>
+  <pre class="code-box" style="max-height:none">&lt;div data-hessati-room="ROOM_ID" data-name="اسم الطالب" data-phone="01xxxxxxxxx"&gt;&lt;/div&gt;
+&lt;script src="https://hessati-live.web.app/embed.js"&gt;&lt;/script&gt;</pre>
+  <table style="margin-top:1rem"><tr><th>الخاصية</th><th>معناها</th></tr>
+    <tr><td class="ltr">room</td><td>رقم الغرفة (مطلوب)</td></tr>
+    <tr><td class="ltr">name, phone</td><td>بيانات الطالب، ولو موجودة بيدخل علطول</td></tr>
+    <tr><td class="ltr">code</td><td>كود الحصة لو الغرفة ليها كود</td></tr>
+    <tr><td class="ltr">hostKey, teacherName</td><td>لصفحة المدرس بس</td></tr>
+    <tr><td class="ltr">height</td><td>ارتفاع البث، مثلًا <span class="ltr">"700px"</span></td></tr>
+    <tr><td class="ltr">onEvent</td><td>دالة بتوصلها الأحداث</td></tr>
+  </table>
+</div></section>
+
+<section class="sec" id="events"><div class="wrap" style="max-width:860px">
+  <h2>الأحداث اللي بتوصل لمنصتك</h2><p class="lead">تقدر تستخدمها تسجّل الحضور عندك أو تفتح الواجب بعد الحصة.</p>
+  <table><tr><th>الحدث</th><th>إمتى</th></tr>
+    <tr><td class="ltr">joined</td><td>الطالب دخل الحصة</td></tr>
+    <tr><td class="ltr">ended</td><td>الحصة خلصت (وعند المدرس بيوصل معاها المدة وأعلى حضور)</td></tr>
+    <tr><td class="ltr">kicked</td><td>المدرس أخرج الطالب</td></tr>
+    <tr><td class="ltr">live</td><td>المدرس بدأ البث (في صفحة المدرس)</td></tr>
+    <tr><td class="ltr">blocked</td><td>الغرفة اتفتحت على موقع مش مسموح</td></tr>
+  </table>
+</div></section>
+
+<section class="sec alt" id="faq"><div class="wrap" style="max-width:860px">
+  <h2>أسئلة شائعة</h2>
+  <div class="feat" style="margin-bottom:1rem"><h3>الطالب محتاج يعمل حساب؟</h3><p>لا. منصتك بتبعت اسمه ورقمه، وهو بيدخل علطول.</p></div>
+  <div class="feat" style="margin-bottom:1rem"><h3>كام طالب في الحصة؟</h3><p>لحد 20 طالب في الغرفة الواحدة في نفس الوقت.</p></div>
+  <div class="feat" style="margin-bottom:1rem"><h3>الحضور بيتسجّل فين؟</h3><p>في لوحتك في حصّتي لايف بأسماء الطلاب وأرقامهم ومدة حضورهم، وتقدر تنزّله Excel.</p></div>
+  <div class="feat"><h3>لو مفتاح المدرس اتسرّب؟</h3><p>من لوحتك دوس «مفتاح جديد»، والقديم يبطل يشتغل في ساعتها.</p></div>
+  <div class="cta-band" style="margin-top:2rem"><h2 style="color:#fff">جاهز تضيف البث لمنصتك؟</h2><p>ابدأ بتجربة مجانية 7 أيام.</p><a class="btn lg light" href="login.html#register">ابدأ دلوقتي</a></div>
+</div></section>
+
+<footer class="site"><div class="wrap">© حصّتي لايف — <a href="index.html" style="color:#cfcaf5">الصفحة الرئيسية</a></div></footer>
+<script type="module">
+import { brandHTML } from "./assets/js/ui.js";
+document.getElementById("brand").innerHTML = brandHTML("للمنصات");
+</script>
+</body>
+</html>
